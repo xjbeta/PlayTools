@@ -126,6 +126,12 @@ import GameController
         // id and the endfieldVolumeBoost setting (>100%).
         EndfieldVolumeFixStart()
 
+        // Endfield power toast: hooks the text the factory "consuming more power than you
+        // generate" toast is drawn with and retires the toast object. Self-gated on bundle id.
+        if PlaySettings.shared.endfieldPowerToastFix {
+            EndfieldPowerToastFixStart()
+        }
+
         // One summary line once the fixes have had time to install (or fail).
         DispatchQueue.main.asyncAfter(deadline: .now() + 15, qos: .utility) {
             EndfieldRuntimeLogStatus()
