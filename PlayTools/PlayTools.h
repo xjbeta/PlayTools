@@ -48,5 +48,8 @@ void EndfieldHapticsStart(void);
 /// (see Endfield/EndfieldVolumeFix.h). Driven by the endfieldVolumeBoost setting.
 void EndfieldVolumeFixStart(void);
 
+/// Endfield: suppresses the factory power-shortage toast (see Endfield/EndfieldPowerToastFix.h).
+void EndfieldPowerToastFixStart(void);
+
 /// Endfield: log a one-line summary of which runtime fixes installed.
 void EndfieldRuntimeLogStatus(void);
