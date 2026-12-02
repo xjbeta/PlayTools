@@ -29,7 +29,7 @@ let settings = PlaySettings.shared
            .appendingPathComponent("\(bundleIdentifier).extra.plist")
         do {
            let data = try Data(contentsOf: extraSettingsUrl)
-           extraSettingsData = try PropertyListDecoder().decode(ExtraAppSettingsData.self, from: data)
+           extraSettingsData = try PlaySettings.decodeExtra(data)
         } catch {
            extraSettingsData = ExtraAppSettingsData()
            print("[PlayTools] Extra PlaySettings decode failed.\n%@")
@@ -176,6 +176,9 @@ let settings = PlaySettings.shared
     /// Endfield: master-volume boost in percent (100 = off, 150 = x1.5).
     @objc lazy var endfieldVolumeBoost = extraSettingsData.endfieldVolumeBoost
 
+    /// Endfield: silence the factory "consuming more power than you generate" toast.
+    @objc lazy var endfieldPowerToastFix = extraSettingsData.endfieldPowerToastFix
+
     private lazy var pendingLandscapeUIViewControllerNames = extraSettingsData.forceUIViewLandscapeArgs
 
     @objc func landscapeUIViewControllerNames() -> [String] {
@@ -268,6 +271,38 @@ let settings = PlaySettings.shared
     @objc lazy var blockSleepSpamming = settingsData.blockSleepSpamming
 
     @objc lazy var ignoreUnityKeyboardInitializationError = settingsData.ignoreUnityKeyboardInitializationError
+
+    /// Decode the extra plist tolerating keys PlayTools has that the plist does not.
+    ///
+    /// Why: `ExtraAppSettingsData` uses a synthesized `init(from:)`, which throws on the first
+    /// key it cannot find. PlayCover writes this plist and may lag a PlayTools release, so one
+    /// new field (e.g. endfieldPowerToastFix) made the whole decode fail - and the caller's
+    /// catch then reset EVERY switch to its default, silently disabling every fix at once.
+    ///
+    /// Fix: when the strict decode fails, merge the file's entries over a default-encoded
+    /// dictionary and decode that. Keys PlayTools knows come from the file; keys it does not
+    /// have in the file come from the defaults. Unknown keys in the file are dropped by the
+    /// synthesized decoder anyway.
+    private static func decodeExtra(_ data: Data) throws -> ExtraAppSettingsData {
+        let decoder = PropertyListDecoder()
+        if let strict = try? decoder.decode(ExtraAppSettingsData.self, from: data) {
+            return strict
+        }
+
+        let defaults = try PropertyListEncoder().encode(ExtraAppSettingsData())
+        guard var merged = try PropertyListSerialization.propertyList(
+                from: defaults, options: [], format: nil) as? [String: Any],
+              let stored = try? PropertyListSerialization.propertyList(
+                from: data, options: [], format: nil) as? [String: Any] else {
+            return ExtraAppSettingsData()
+        }
+        for (key, value) in stored {
+            merged[key] = value
+        }
+        let patched = try PropertyListSerialization.data(
+            fromPropertyList: merged, format: .xml, options: 0)
+        return try decoder.decode(ExtraAppSettingsData.self, from: patched)
+    }
 }
 
 struct AppSettingsData: Codable {
@@ -380,5 +415,8 @@ struct ExtraAppSettingsData: Codable {
     var endfieldHaptics = false
     /// Endfield: master-volume boost in percent (100 = off, 150 = x1.5).
     var endfieldVolumeBoost: Double = 100
+    /// Endfield: silence the factory "consuming more power than you generate" toast.
+    /// TEMPORARY: default on while the Lua hotfix path is being verified on device.
+    var endfieldPowerToastFix = true
     var forcedRefreshRate: Int = 0
 }
