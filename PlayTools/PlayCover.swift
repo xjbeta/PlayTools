@@ -60,52 +60,64 @@ public class PlayCover: NSObject {
             queue: OperationQueue.main
         ) { notif in
             if PlayScreen.shared.nsWindow?.isEqual(notif.object) ?? false {
-                // Step 1: Resign active
-                for scene in UIApplication.shared.connectedScenes {
-                    scene.delegate?.sceneWillResignActive?(scene)
-                    NotificationCenter.default.post(name: UIScene.willDeactivateNotification,
-                                                    object: scene)
-                }
-                UIApplication.shared.delegate?.applicationWillResignActive?(UIApplication.shared)
-                NotificationCenter.default.post(name: UIApplication.willResignActiveNotification,
-                                                object: UIApplication.shared)
-
-                // Step 2: Enter background
-                for scene in UIApplication.shared.connectedScenes {
-                    scene.delegate?.sceneDidEnterBackground?(scene)
-                    NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification,
-                                                    object: scene)
-                }
-                UIApplication.shared.delegate?.applicationDidEnterBackground?(UIApplication.shared)
-                NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification,
-                                                object: UIApplication.shared)
-
-                // Step 2.5: End UIBackgroundTask
-                // There is an expiration handler, but idk how to invoke it. Skip for now.
-
-                // Step 3: Terminate
-                if !PlaySettings.shared.forceQuitAppOnClose {
-                    for scene in UIApplication.shared.connectedScenes {
-                        scene.delegate?.sceneDidDisconnect?(scene)
-                        NotificationCenter.default.post(name: UIScene.didDisconnectNotification,
-                                                        object: scene)
-                    }
-                }
-                UIApplication.shared.delegate?.applicationWillTerminate?(UIApplication.shared)
-                // Some apps will freeze or crash when click close button if we send willTerminateNotification.
-                // The developer documentation says this is a "may be called method", so it can be safely skipped.
-                // https://developer.apple.com/documentation/uikit/uiapplicationdelegate/1623111-applicationwillterminate
-                // swiftlint:disable:previous line_length
-//                NotificationCenter.default.post(name: UIApplication.willTerminateNotification,
-//                                                object: UIApplication.shared)
+                performTerminationSequence()
                 DispatchQueue.main.async(execute: AKInterface.shared!.terminateApplication)
-
-                // Step 3.5: End BGTask
-                // BGTask typically runs in another process and is tricky to terminate.
-                // It may run into infinite loops, end up silently heating the device up.
-                // This actually happens for ToF. Hope future developers can solve this.
             }
         }
+    }
+
+    private static var terminationSequenceDone = false
+
+    /// Runs the UIKit shutdown callbacks a real device would deliver before an app goes away.
+    /// The window-close path and the injected quit handler (Endfield/EndfieldCleanQuit.m) both
+    /// call it: the first caller does the work, the rest are no-ops.
+    @objc static public func performTerminationSequence() {
+        guard !terminationSequenceDone else { return }
+        terminationSequenceDone = true
+
+        // Step 1: Resign active
+        for scene in UIApplication.shared.connectedScenes {
+            scene.delegate?.sceneWillResignActive?(scene)
+            NotificationCenter.default.post(name: UIScene.willDeactivateNotification,
+                                            object: scene)
+        }
+        UIApplication.shared.delegate?.applicationWillResignActive?(UIApplication.shared)
+        NotificationCenter.default.post(name: UIApplication.willResignActiveNotification,
+                                        object: UIApplication.shared)
+
+        // Step 2: Enter background
+        for scene in UIApplication.shared.connectedScenes {
+            scene.delegate?.sceneDidEnterBackground?(scene)
+            NotificationCenter.default.post(name: UIScene.didEnterBackgroundNotification,
+                                            object: scene)
+        }
+        UIApplication.shared.delegate?.applicationDidEnterBackground?(UIApplication.shared)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification,
+                                        object: UIApplication.shared)
+
+        // Step 2.5: End UIBackgroundTask
+        // There is an expiration handler, but idk how to invoke it. Skip for now.
+
+        // Step 3: Terminate
+        if !PlaySettings.shared.forceQuitAppOnClose {
+            for scene in UIApplication.shared.connectedScenes {
+                scene.delegate?.sceneDidDisconnect?(scene)
+                NotificationCenter.default.post(name: UIScene.didDisconnectNotification,
+                                                object: scene)
+            }
+        }
+        UIApplication.shared.delegate?.applicationWillTerminate?(UIApplication.shared)
+        // Some apps will freeze or crash when click close button if we send willTerminateNotification.
+        // The developer documentation says this is a "may be called method", so it can be safely skipped.
+        // https://developer.apple.com/documentation/uikit/uiapplicationdelegate/1623111-applicationwillterminate
+        // swiftlint:disable:previous line_length
+//        NotificationCenter.default.post(name: UIApplication.willTerminateNotification,
+//                                        object: UIApplication.shared)
+
+        // Step 3.5: End BGTask
+        // BGTask typically runs in another process and is tricky to terminate.
+        // It may run into infinite loops, end up silently heating the device up.
+        // This actually happens for ToF. Hope future developers can solve this.
     }
 
     static func delay(_ delay: Double, closure: @escaping () -> Void) {

@@ -17,6 +17,7 @@
 #import <mach-o/dyld.h>
 #import <mach-o/loader.h>
 #import <mach/mach.h>
+#include <mach/vm_region.h>
 #include <setjmp.h>
 #include <signal.h>
 #include <stdarg.h>
@@ -31,6 +32,10 @@ extern kern_return_t mach_vm_write(vm_map_t target_task, mach_vm_address_t addre
 extern kern_return_t mach_vm_protect(vm_map_t target_task, mach_vm_address_t address,
                                      mach_vm_size_t size, boolean_t set_maximum,
                                      vm_prot_t new_protection);
+extern kern_return_t mach_vm_region(vm_map_t target_task, mach_vm_address_t *address,
+                                    mach_vm_size_t *size, vm_region_flavor_t flavor,
+                                    vm_region_info_t info, mach_msg_type_number_t *infoCnt,
+                                    mach_port_t *object_name);
 #ifndef VM_PROT_COPY
 #define VM_PROT_COPY 0x10           // only defined in macOS' vm_prot.h
 #endif
@@ -332,20 +337,51 @@ bool EndfieldRuntimeReadMemory(void *address, void *out, size_t length) {
     return true;
 }
 
+/// Protection the page holding `address` currently has, so a temporary writable mapping can be
+/// undone exactly.
+static bool ef_rt_page_protection(void *address, vm_prot_t *protection) {
+    mach_vm_address_t region = (mach_vm_address_t)address;
+    mach_vm_size_t regionSize = 0;
+    vm_region_basic_info_data_64_t info;
+    mach_msg_type_number_t count = VM_REGION_BASIC_INFO_COUNT_64;
+    mach_port_t objectName = MACH_PORT_NULL;
+    kern_return_t kr = mach_vm_region(mach_task_self(), &region, &regionSize,
+                                      VM_REGION_BASIC_INFO_64, (vm_region_info_t)&info,
+                                      &count, &objectName);
+    if (objectName != MACH_PORT_NULL) {
+        mach_port_deallocate(mach_task_self(), objectName);
+    }
+    if (kr != KERN_SUCCESS) { return false; }
+    *protection = info.protection;
+    return true;
+}
+
 bool EndfieldRuntimeWriteMemory(void *address, const void *bytes, size_t length) {
     if (address == NULL || bytes == NULL || length == 0) { return false; }
     kern_return_t kr = mach_vm_write(mach_task_self(), (mach_vm_address_t)address,
                                      (vm_offset_t)bytes, (mach_msg_type_number_t)length);
     if (kr != KERN_SUCCESS || memcmp(address, bytes, length) != 0) {
+        // Fall back to making the pages writable. Every page the write touches has to be
+        // covered: a 16-byte patch can start in the last bytes of one page, and protecting only
+        // the first one leaves the memcpy to fault on the next (measured: KERN_PROTECTION_FAILURE
+        // inside _platform_memmove while installing the text tap).
         long pageSize = sysconf(_SC_PAGESIZE);
-        uintptr_t page = (uintptr_t)address & ~((uintptr_t)pageSize - 1);
-        kr = mach_vm_protect(mach_task_self(), (mach_vm_address_t)page,
-                             (mach_vm_size_t)pageSize, FALSE,
+        uintptr_t first = (uintptr_t)address & ~((uintptr_t)pageSize - 1);
+        uintptr_t last = ((uintptr_t)address + length - 1) & ~((uintptr_t)pageSize - 1);
+        size_t span = (size_t)(last - first) + (size_t)pageSize;
+
+        // Put back exactly what was there: a hard-coded R|X restore would turn a writable heap
+        // page into a non-writable one.
+        vm_prot_t original = VM_PROT_READ | VM_PROT_EXECUTE;
+        ef_rt_page_protection((void *)first, &original);
+
+        kr = mach_vm_protect(mach_task_self(), (mach_vm_address_t)first,
+                             (mach_vm_size_t)span, FALSE,
                              VM_PROT_READ | VM_PROT_WRITE | VM_PROT_COPY);
         if (kr != KERN_SUCCESS) { return false; }
         memcpy(address, bytes, length);
-        mach_vm_protect(mach_task_self(), (mach_vm_address_t)page,
-                        (mach_vm_size_t)pageSize, FALSE, VM_PROT_READ | VM_PROT_EXECUTE);
+        mach_vm_protect(mach_task_self(), (mach_vm_address_t)first,
+                        (mach_vm_size_t)span, FALSE, original);
     }
     if (memcmp(address, bytes, length) != 0) { return false; }
     sys_icache_invalidate(address, length);

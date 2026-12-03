@@ -9,6 +9,8 @@
 /* Begin PBXBuildFile section */
 		01278E1430C053E500AA78A2 /* EndfieldPowerToastFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01278E1330C053E500AA78A2 /* EndfieldPowerToastFix.h */; };
 		01278E1630C053EE00AA78A2 /* EndfieldPowerToastFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01278E1530C053EE00AA78A2 /* EndfieldPowerToastFix.m */; };
+		AE01C0DE00000000000000A1 /* EndfieldCleanQuit.h in Headers */ = {isa = PBXBuildFile; fileRef = AE01C0DE00000000000000B1 /* EndfieldCleanQuit.h */; };
+		AE01C0DE00000000000000A2 /* EndfieldCleanQuit.m in Sources */ = {isa = PBXBuildFile; fileRef = AE01C0DE00000000000000B2 /* EndfieldCleanQuit.m */; };
 		01437B0B3077C9360039DF28 /* EndfieldVolumeFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01437B0A3077C9360039DF28 /* EndfieldVolumeFix.h */; };
 		01437B0D3077C9400039DF28 /* EndfieldVolumeFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01437B0C3077C9400039DF28 /* EndfieldVolumeFix.m */; };
 		01FDCDA83072BE1E00F76B2D /* EndfieldGamepadMap.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDCDA73072BE1E00F76B2D /* EndfieldGamepadMap.h */; };
@@ -139,6 +141,8 @@
 /* Begin PBXFileReference section */
 		01278E1330C053E500AA78A2 /* EndfieldPowerToastFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldPowerToastFix.h; sourceTree = "<group>"; };
 		01278E1530C053EE00AA78A2 /* EndfieldPowerToastFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldPowerToastFix.m; sourceTree = "<group>"; };
+		AE01C0DE00000000000000B1 /* EndfieldCleanQuit.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldCleanQuit.h; sourceTree = "<group>"; };
+		AE01C0DE00000000000000B2 /* EndfieldCleanQuit.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldCleanQuit.m; sourceTree = "<group>"; };
 		01437B0A3077C9360039DF28 /* EndfieldVolumeFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldVolumeFix.h; sourceTree = "<group>"; };
 		01437B0C3077C9400039DF28 /* EndfieldVolumeFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldVolumeFix.m; sourceTree = "<group>"; };
 		01FDCDA73072BE1E00F76B2D /* EndfieldGamepadMap.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldGamepadMap.h; sourceTree = "<group>"; };
@@ -295,6 +299,8 @@
 				01437B0C3077C9400039DF28 /* EndfieldVolumeFix.m */,
 				01278E1330C053E500AA78A2 /* EndfieldPowerToastFix.h */,
 				01278E1530C053EE00AA78A2 /* EndfieldPowerToastFix.m */,
+				AE01C0DE00000000000000B1 /* EndfieldCleanQuit.h */,
+				AE01C0DE00000000000000B2 /* EndfieldCleanQuit.m */,
 			);
 			path = Endfield;
 			sourceTree = "<group>";
@@ -700,6 +706,7 @@
 				AA719870287A81A000623C15 /* UIEvent+Private.h in Headers */,
 				AA71970E287A44D200623C15 /* PlayLoader.h in Headers */,
 				01278E1430C053E500AA78A2 /* EndfieldPowerToastFix.h in Headers */,
+				AE01C0DE00000000000000A1 /* EndfieldCleanQuit.h in Headers */,
 				AA719872287A81A000623C15 /* UITouch+Private.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -860,6 +867,7 @@
 				954389CC2B39F03D00B063BB /* EditorView.swift in Sources */,
 				954389C22B38922400B063BB /* MouseArea.swift in Sources */,
 				01278E1630C053EE00AA78A2 /* EndfieldPowerToastFix.m in Sources */,
+				AE01C0DE00000000000000A2 /* EndfieldCleanQuit.m in Sources */,
 				AA7197AB287A481500623C15 /* Element.swift in Sources */,
 				AA7197AE287A481500623C15 /* EditorCircleMenu.swift in Sources */,
 				954389D22B3A5AE100B063BB /* ElementController.swift in Sources */,
