@@ -132,6 +132,10 @@ import GameController
             EndfieldPowerToastFixStart()
         }
 
+        // Endfield quit path: stop before AppKit's exit() destructor phase. Self-gated on bundle
+        // id, and harmless when the app already quits cleanly.
+        EndfieldCleanQuitStart()
+
         // One summary line once the fixes have had time to install (or fail).
         DispatchQueue.main.asyncAfter(deadline: .now() + 15, qos: .utility) {
             EndfieldRuntimeLogStatus()

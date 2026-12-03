@@ -51,5 +51,9 @@ void EndfieldVolumeFixStart(void);
 /// Endfield: suppresses the factory power-shortage toast (see Endfield/EndfieldPowerToastFix.h).
 void EndfieldPowerToastFixStart(void);
 
+/// Endfield: ends the quit path before AppKit's `exit()` destructor phase, which is what makes
+/// every quit look like a crash (see Endfield/EndfieldCleanQuit.m).
+void EndfieldCleanQuitStart(void);
+
 /// Endfield: log a one-line summary of which runtime fixes installed.
 void EndfieldRuntimeLogStatus(void);
