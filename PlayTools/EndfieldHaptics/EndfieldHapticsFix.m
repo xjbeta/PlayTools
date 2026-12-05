@@ -1,20 +1,8 @@
 //
-//  EndfieldHapticsFix.m — gate 1 (claim GCController.playerIndex) + data source (sink L/R)
+//  EndfieldHapticsFix.m — gate 1 (claim GCController.playerIndex) + data source (sink L/R).
 //
-//  Root cause: the system reports `GCController.playerIndex` as **-1** (unassigned), so the
-//  game cannot match the pad and never creates the Wwise motion sink; both pad rumble and
-//  attack rumble stop working.
-//  Fix: claim the real property as 0 (the slot the game expects); fall back to a getter that
-//  always returns 0 only when the property refuses to take it. The game then matches the pad,
-//  builds its own sink and sends its own data — both symptoms heal by themselves.
-//  (The old P1/P2 patches that fixed one match site and the retrigger fallback are gone —
-//  see STATE §100.)
-//
-//  Warning: no game binary is modified. With multiple pads every pad is treated as player 1
-//  (no effect with a single pad).
-//  Warning: the output side (4-motor fan-out / A1-A2-A3 hooks) is in EndfieldHapticsOut.m —
-//  keep the two files separate.
-//  See haptics/STATE.md §100 and haptics/memory/topics/11-haptics-rumble-root-cause-and-fix.md
+//  The game sees playerIndex -1 and never matches the pad; claiming it as 0 lets the game
+//  build its own Wwise motion sink. The output side lives in EndfieldHapticsOut.m.
 //
 #import "EndfieldHapticsFix.h"
 #import "EndfieldHapticsLog.h"
@@ -120,8 +108,8 @@ static id hg_really_controllers(void) {
     return ((id (*)(id, SEL))objc_msgSend)(c, sel_registerName("controllers"));
 }
 
-// Pad capability summary — same criteria as `haptics/tools/haptics_localities.swift`:
-// name/category, locality count, whether both grips / trigger motors exist -> output mode.
+// Pad capability summary: name/category, locality count, whether both grips / trigger motors
+// exist -> output mode.
 static void hg_log_pad_status(id ct, id sup) {
     if (!ct) { rlog("[CTRL] pad status: no controller"); return; }
     NSString *vn = ((id (*)(id, SEL))objc_msgSend)(ct, sel_registerName("vendorName"));
@@ -172,26 +160,10 @@ void hg_fix_log_ctrl_heartbeat(void) {
 
 #pragma mark - Data source: the two channels of AkMotionSink::Consume
 
-// ══════════════════════════════════════════════════════════════════════════
-// Data source = the two channels of Wwise motion (true left/right): hook the data entry
-// point **Consume** of `AkMotionSink`.
-//   Consume(this = sink, AkAudioBuffer* in, AkRamp gain)      // gain arrives in s0/s1
-//     · sink: channel count [sink+0x20] = 2, samples per channel [sink+0x24] = 256
-//     · buffer: total samples [buf+0x10] = 512, data pointer [buf]; **planar** layout
-//               (first 256 = channel 0 = left, next 256 = channel 1 = right)
-//   Each frame takes the **per-channel peak** -> `hg_out_feed2` drives the 4 motors
-//   (**no scaling**, official values as-is) and then **passes through** the original
-//   implementation, so the game's own chain is untouched (A3 mutes the official path).
-//
-// **No hardcoded addresses** (works for CN/global builds and future updates):
-//   1. find the function in `__text` by Consume's instruction signature (masks below);
-//   2. find the 8-byte pointer to it in `__DATA_CONST` / `__DATA` = the vtable slot;
-//   -> no constants change across builds; if not found, **stay silent** (one log line).
-//   The binary is **arm64 (not arm64e)**, so vtable entries are plain pointers and can be
-//   rewritten directly (on-disk chained fixups are resolved by dyld at load time).
-//   See haptics/STATE.md §101 §102,
-//   haptics/memory/topics/07-endfield-haptics-signal-sources.md §8
-// ══════════════════════════════════════════════════════════════════════════
+// Data source: hook AkMotionSink::Consume (two channels, planar). Take each channel's peak per
+// frame, feed hg_out_feed2, then call the original. The function is found by instruction
+// signature in __text, and its vtable slot by an 8-byte pointer in __DATA_CONST/__DATA.
+// No hardcoded addresses; on a miss, log once and stay unhooked.
 
 // The three instructions at the Consume entry (mask match; word1 pins only the opcode = cbz w8).
 #define HG_SINK_SIG0_MASK  0xFFFFFFFFu

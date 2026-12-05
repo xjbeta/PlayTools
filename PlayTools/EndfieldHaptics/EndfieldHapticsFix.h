@@ -1,15 +1,8 @@
 //
-//  EndfieldHapticsFix.h — [Gate 1 + data source] public interface
-//
-//  Root cause: the system reports `GCController.playerIndex` as -1 (unassigned), so the game
-//  cannot match the pad and never creates the Wwise motion sink.
-//    1. Gate 1: claim the pad for player 1 (`playerIndex = 0`); fall back to a getter swizzle
-//       only when the real property refuses to take 0. The game then matches the pad and
-//       builds its own sink.
-//    2. Data source: hook `AkMotionSink::Consume` (located by instruction signature, works
-//       across both builds) and take the two channel peaks per frame for the output side.
-//    The old P1/P2 patches, retrigger and Rewired takeover are gone (see haptics/STATE.md §100).
-//    The output side (4-motor fan-out) lives in EndfieldHapticsOut.h — keep them separate.
+//  EndfieldHapticsFix.h — gate 1 (claim GCController.playerIndex) + data source (sink L/R).
+//  Claims the pad as player 1; falls back to a getter swizzle only if the property refuses 0.
+//  The data source hooks AkMotionSink::Consume and takes the two channel peaks.
+//  Output side lives in EndfieldHapticsOut.h.
 //
 #pragma once
 #import <Foundation/Foundation.h>
