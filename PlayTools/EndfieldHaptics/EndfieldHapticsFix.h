@@ -1,17 +1,19 @@
 //
-//  haptics_fix.h —— 【门① + 数据源】模块对外接口
+//  EndfieldHapticsFix.h — [Gate 1 + data source] public interface
 //
-//  根因 = 系统给 `GCController.playerIndex` 报 -1，游戏匹配不上手柄 ⇒ 不建 sink。
-//    ① **门①**：把手柄认领到 player 1（`playerIndex = 0`）；只有真属性不接受时才回退到
-//       getter swizzle。⇒ 游戏自己匹配上、自己建 sink。
-//    ② **数据源**：挂 `AkMotionSink::Consume`（按指令签名定位，双版本通用），每帧取两路峰值
-//       交给输出侧 —— 这是**左右**的来源。
-//    旧 P1/P2 补丁 / retrigger / Rewired 接管已删除（详见 haptics/STATE.md §100）。
-//    输出侧（4 马达分发）在 haptics_out.h —— 两者不要混写。
+//  Root cause: the system reports `GCController.playerIndex` as -1 (unassigned), so the game
+//  cannot match the pad and never creates the Wwise motion sink.
+//    1. Gate 1: claim the pad for player 1 (`playerIndex = 0`); fall back to a getter swizzle
+//       only when the real property refuses to take 0. The game then matches the pad and
+//       builds its own sink.
+//    2. Data source: hook `AkMotionSink::Consume` (located by instruction signature, works
+//       across both builds) and take the two channel peaks per frame for the output side.
+//    The old P1/P2 patches, retrigger and Rewired takeover are gone (see haptics/STATE.md §100).
+//    The output side (4-motor fan-out) lives in EndfieldHapticsOut.h — keep them separate.
 //
 #pragma once
 #import <Foundation/Foundation.h>
 
-void hg_fix_install(void);                 // 装门① + 数据源（各一次，事件驱动，无轮询）
-void hg_fix_on_a1(id gameEngine, int idx); // A1 钩子内调用：现场记录 controllers() 数量
-void hg_fix_log_ctrl_heartbeat(void);      // 心跳：[CTRL] 控制器清单（状态变化或每 10 次心跳打一行）
+void hg_fix_install(void);                 // install gate 1 + data source once, event-driven
+void hg_fix_on_a1(id gameEngine, int idx); // called from the A1 hook: log controllers() count
+void hg_fix_log_ctrl_heartbeat(void);      // heartbeat: [CTRL] controller list on change / every 10 beats

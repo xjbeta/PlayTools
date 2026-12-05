@@ -1,12 +1,15 @@
 //
-//  haptics_main.m —— 组装入口 + 主控（drain）线程
+//  EndfieldHapticsMain.m — assembly entry + control (drain) thread
 //
-//  构造期：读 stage → 起主控线程（日志 + 控制面）→ 输出侧初始化 → 装钩子（输出 + 修复）
-//  主控线程（150ms/tick）：
-//    运行期职责：排空、日志、心跳（安装由镜像加载 / 手柄连接事件驱动）
-//    hg_out_idle_tick() —— 上游静默 ≥0.1s（对齐官方，STATE §104）→ 启动排空器（喂 0 收尾）
-//    hg_log_flush()  —— 环形缓冲落盘
-//    心跳（每 6s 一行；静默时降到每 30s）：[HB] 计数 + [EVT] 强制结算 + [CTRL] 控制器清单
+//  Startup: read stage -> start the control thread (logging + control plane) -> init output ->
+//  install hooks (output + fix).
+//  Control thread (150 ms/tick):
+//    runtime duties: drain, logging, heartbeat (installs are driven by image load / pad connect)
+//    hg_out_idle_tick() — upstream silent >= 0.1 s (matches official, STATE §104) -> start the
+//                         drainer (feeds zeros so pulses fade out)
+//    hg_log_flush() — flush the ring buffer to disk
+//    heartbeat (every 6 s; every 30 s while quiet): [HB] counters + [EVT] force-settle +
+//    [CTRL] controller list
 //
 #import <Foundation/Foundation.h>
 #include <pthread.h>
@@ -25,11 +28,11 @@ static void *hg_ctl_thread(void *arg) {
     if (!f) return NULL;
 
     for (;;) {
-        hg_out_idle_tick();            // ★ 上游停发 → 4 马达归零（否则无限时长 player 一直震）
+        hg_out_idle_tick();            // upstream stopped -> zero the 4 motors (else infinite players keep buzzing)
 
         hg_log_flush(f);
 
-        // ★ 心跳：有活动时每 6s 一行；【静默时降到每 30s】—— 压缩日志
+        // Heartbeat: one line every 6 s while active; drops to every 30 s while quiet.
         {
             static int hbTick = 0, hbPrev = 0, hbDropPrev = 0, hbIsoPrev = 1, hbQuiet = 0;
             if (++hbTick >= 40) {
@@ -39,20 +42,22 @@ static void *hg_ctl_thread(void *arg) {
                 int iso   = hg_out_isolate();
                 BOOL idle = (total == hbPrev && drop == hbDropPrev && iso == hbIsoPrev);
                 if (idle && ++hbQuiet < 5) {
-                    // 静默期：跳过这一行（每 5 个周期 = 30s 才打一次）
+                    // Quiet period: skip this line (only every 5th period = 30 s).
                 } else {
                     hbQuiet = 0;
-                    rlog("[HB] 累计批=%d 新增=%d 隔离=%d 丢弃=%d",
+                    rlog("[HB] batches=%d new=%d isolate=%d dropped=%d",
                          total, total - hbPrev, iso, drop);
                 }
-                // ★ 丢弃告警必须在更新 hbDropPrev 【之前】判 —— 否则比的是刚写进去的值，永不触发
+                // The drop warning must be checked BEFORE hbDropPrev is updated; otherwise it
+                // compares against the value just written and never fires.
                 if (drop > hbDropPrev)
-                    rlog("[HB] !! 日志有丢弃 —— 环形缓冲跟不上，上面这段数据不完整");
+                    rlog("[HB] !! log lines dropped — ring buffer cannot keep up, data above is incomplete");
                 hbPrev = total; hbDropPrev = drop; hbIsoPrev = iso;
-                // ★ 上游静默超过 1.2s 且还有未结算的段 → 强制结算
-                //   （否则游戏"发几个零就停"的事件永远不落 [EVT]）
+                // Upstream silent for more than 1.2 s with an open segment -> force-settle
+                // (otherwise "send a few zeros then stop" events never produce an [EVT] line).
                 hg_out_settle_evt_if_idle();
-                // ★ 心跳里也看一眼控制器数组：断流发生时它变成什么样，是判责关键
+                // Also look at the controller array: what it becomes when haptics stop flowing
+                // is the key evidence for attributing the fault.
                 hg_fix_log_ctrl_heartbeat();
             }
         }
@@ -71,16 +76,16 @@ void EndfieldHapticsStart(void) {
     pthread_t th;
     pthread_create(&th, NULL, hg_ctl_thread, (void *)(intptr_t)stage);
     pthread_detach(th);
-    usleep(50 * 1000);                 // 等日志线程就绪并确定路径
+    usleep(50 * 1000);                 // wait for the log thread and its path
 
-    hg_out_init(stage);                // 输出侧：参数池 + [CFG]
+    hg_out_init(stage);                // output side: parameter pool + [CFG]
 
-    rlog("=== haptics dylib 已加载 (pid=%d, stage=%d) ===", getpid(), stage);
+    rlog("=== haptics dylib loaded (pid=%d, stage=%d) ===", getpid(), stage);
     rlog("[env] NSHomeDirectory=%s", [NSHomeDirectory() UTF8String]);
 
-    hg_out_install();                  // A1/A2/A2b 钩子
-    hg_fix_install();                  // 门①（playerIndex→0）+ 数据源（sink Consume）
+    hg_out_install();                  // A1/A2/A2b hooks
+    hg_fix_install();                  // gate 1 (playerIndex) + data source (sink Consume)
 
     EndfieldRuntimeNote("haptics", true);
-    rlog("=== 安装完成，等待震动 ===");
+    rlog("=== install complete, waiting for haptics ===");
 }
