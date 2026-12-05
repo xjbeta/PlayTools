@@ -1,10 +1,10 @@
 //
-//  haptics_fix.m —— 门①（GCController.playerIndex → 0）+ 数据源（sink 两路）
+//  haptics_fix.m —— 门①（认领 GCController.playerIndex）+ 数据源（sink 两路）
 //
 //  根因 = 系统给 `GCController.playerIndex` 报 **-1**（未分配），游戏据此匹配不上手柄
 //  ⇒ 不建 Wwise motion sink ⇒ **手柄震动与普攻震动同时失效**。
-//  修法 = 在 ObjC 层把 `-[GCController playerIndex]` **一律报 0**（游戏的目标槽位）：
-//  所有读取点一起修好 ⇒ 游戏自己匹配上、自己建 sink、自己发数据 ⇒ 两项自愈。
+//  修法 = 优先把真属性认领到 0（游戏的目标槽位）；只有属性不接受时才回退到 getter 恒 0。
+//  ⇒ 游戏自己匹配上、自己建 sink、自己发数据 ⇒ 两项自愈。
 //  （旧 P1/P2 补丁只修一处匹配、retrigger 兜底，均已删除 —— 详见 STATE §100。）
 //
 //  ⚠️ 不改游戏二进制。多手柄场景会把所有手柄都算成 1P（单手柄无影响）。
@@ -19,6 +19,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
+#include <dlfcn.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
 #include <math.h>
@@ -40,17 +41,70 @@ static NSInteger hg_playerIndex(id self, SEL _cmd) {
     return 0;
 }
 
-// 安装（幂等；类还没加载时由 hg_fix_tick 重试）。
-static void hg_gate_install(void) {
+// Fallback: only installed when the real property refuses to take 0.
+static void hg_gate_swizzle(void) {
     if (atomic_load(&g_installed)) return;
     Class c = NSClassFromString(@"GCController");
-    SEL sel = sel_registerName("playerIndex");
-    Method m = c ? class_getInstanceMethod(c, sel) : NULL;
-    if (m == NULL) return;                          // 还没加载 → 下个 tick 再试
+    Method m = c ? class_getInstanceMethod(c, sel_registerName("playerIndex")) : NULL;
+    if (m == NULL) { rlog("[门] !! 回退失败：GCController.playerIndex 不可用"); return; }
     g_origPlayerIndex = method_getImplementation(m);
     method_setImplementation(m, (IMP)hg_playerIndex);
     atomic_store(&g_installed, 1);
-    rlog("[门] 已拆：GCController.playerIndex → 恒 0（原 IMP=%p）", (void *)g_origPlayerIndex);
+    rlog("[门] 回退：playerIndex getter → 恒 0（原 IMP=%p）", (void *)g_origPlayerIndex);
+}
+
+// Preferred path: the property is read/write (GCController.h), so claim the pad for player 1
+// instead of lying in the getter. Returns YES when the pad really reports 0 afterwards.
+static BOOL hg_claim_controller(id controller) {
+    if (controller == nil) return NO;
+    @try {
+        SEL setSel = sel_registerName("setPlayerIndex:");
+        SEL getSel = sel_registerName("playerIndex");
+        if ([controller respondsToSelector:setSel])
+            ((void (*)(id, SEL, NSInteger))objc_msgSend)(controller, setSel, 0);
+        NSInteger idx = [controller respondsToSelector:getSel]
+            ? ((NSInteger (*)(id, SEL))objc_msgSend)(controller, getSel) : -1;
+        rlog("[门] 认领 %s → playerIndex=%ld", class_getName([controller class]), (long)idx);
+        return idx == 0;
+    } @catch (NSException *ex) {
+        rlog("[门] !! 认领异常: %s", ex.reason.UTF8String ?: "?");
+        return NO;
+    }
+}
+
+// Load GameController so the class exists before a pad connects, then claim what is already
+// there and follow later connections. No polling.
+static void hg_gate_install(void) {
+    static bool started = false;
+    if (started) return;
+    started = true;
+
+    dlopen("/System/Library/Frameworks/GameController.framework/GameController", RTLD_NOW);
+    Class c = NSClassFromString(@"GCController");
+    if (c == Nil) {
+        rlog("[门] !! GameController 加载后仍无 GCController");
+        return;
+    }
+
+    // Register before enumerating: a pad discovered while dlopen runs may post its
+    // connect notification before we get here, but it is already in `controllers` by then.
+    [[NSNotificationCenter defaultCenter]
+        addObserverForName:@"GCControllerDidConnectNotification"
+                    object:nil
+                     queue:[NSOperationQueue mainQueue]
+                 usingBlock:^(NSNotification *note) {
+        if (!hg_claim_controller(note.object)) hg_gate_swizzle();
+    }];
+
+    BOOL claimed = YES;
+    id arr = ((id (*)(id, SEL))objc_msgSend)((id)c, sel_registerName("controllers"));
+    NSUInteger count = arr ? [arr count] : 0;
+    for (id controller in arr) {
+        if (!hg_claim_controller(controller)) claimed = NO;
+    }
+    if (!claimed) hg_gate_swizzle();
+    rlog("[门] 安装完成：现有手柄 %lu 个，属性认领%s",
+         (unsigned long)count, claimed ? @"（无回退）" : @"失败 → getter 回退");
 }
 
 #pragma mark - 心跳辅助（控制器清单 + 手柄能力摘要）
@@ -248,10 +302,14 @@ static void hg_sink_probe_install(void) {
 
 #pragma mark - 对外接口（签名保持不变：haptics_out.m / haptics_main.m 依赖）
 
-void hg_fix_tick(void) {
-    hg_gate_install();                          // 门①（幂等；类晚加载时补装）
-    hg_sink_probe_install();                    // ★ 数据源：sink Consume（幂等）
-    // 调参走代码接口 hg_haptics_set(key, value)，无控制文件（STATE §103）。
+// One-shot sink install: called as soon as the UnityFramework image is mapped.
+// Do not scan inside the loader callback — that would stretch UnityFramework's load on
+// whatever thread dlopen()s it. Haptics cannot flow before gameplay, so run it off-thread.
+static void hg_sink_image_added(const struct mach_header *header, intptr_t slide) {
+    if (!EndfieldRuntimeImageIsUnityFramework(header)) return;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        hg_sink_probe_install();
+    });
 }
 
 // A1 钩子内调用（haptics_out.m）：现场记录 controllers() 数量。
@@ -265,7 +323,11 @@ void hg_fix_on_a1(id engine, int idx) {
 }
 
 void hg_fix_install(void) {
-    rlog("[门] 安装：门①（GCController.playerIndex → 0）+ 数据源（AkMotionSink::Consume 两路）"
-         "—— 旧的 P1/P2 内存补丁、retrigger、Rewired 接管 均已删除；sink 钩子在 tick 里懒装");
+    rlog("[门] 安装：门①（认领 playerIndex）+ 数据源（AkMotionSink::Consume 两路）"
+         "—— 安装只做一次，由镜像加载/手柄连接事件驱动");
     hg_gate_install();
+    // If UnityFramework is already mapped this installs now; otherwise the add-image
+    // callback fires when it appears. Either way the scan runs once.
+    hg_sink_probe_install();
+    _dyld_register_func_for_add_image(hg_sink_image_added);
 }
