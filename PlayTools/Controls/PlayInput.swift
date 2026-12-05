@@ -115,6 +115,9 @@ import GameController
         if PlaySettings.shared.endfieldResolutionFix {
             EndfieldResolutionFixStart()
         }
+        if PlaySettings.shared.endfieldRenderTargetFix {
+            EndfieldRenderTargetFixStart()
+        }
         if PlaySettings.shared.endfieldFpsFix {
             EndfieldFpsFixStart()
         }

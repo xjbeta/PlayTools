@@ -38,6 +38,10 @@ void EndfieldMouseDeltaStart(void);
 /// Endfield: forces the render resolution at runtime (see Endfield/EndfieldResolutionFix.h).
 void EndfieldResolutionFixStart(void);
 
+/// Endfield: forces the 3D render target to the window resolution after settings refreshes
+/// (see Endfield/EndfieldRenderTargetFix.h).
+void EndfieldRenderTargetFixStart(void);
+
 /// Endfield: doubles the target frame rate at runtime (see Endfield/EndfieldFpsFix.h).
 void EndfieldFpsFixStart(void);
 

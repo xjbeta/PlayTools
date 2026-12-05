@@ -167,6 +167,12 @@ let settings = PlaySettings.shared
     /// Endfield: force the render resolution at runtime (no plugin needed).
     @objc lazy var endfieldResolutionFix = extraSettingsData.endfieldResolutionFix
 
+    /// Endfield: force the 3D render target to the window resolution after settings refreshes.
+    @objc lazy var endfieldRenderTargetFix = extraSettingsData.endfieldRenderTargetFix
+
+    /// Endfield: custom 3D render-target height; 0 means follow the window height.
+    @objc lazy var endfieldRenderTargetHeight = extraSettingsData.endfieldRenderTargetHeight
+
     /// Endfield: double the target frame rate at runtime (no plugin needed).
     @objc lazy var endfieldFpsFix = extraSettingsData.endfieldFpsFix
 
@@ -409,6 +415,10 @@ struct ExtraAppSettingsData: Codable {
     var endfieldPluginFixes = false
     /// Endfield: force the render resolution at runtime (no plugin needed).
     var endfieldResolutionFix = false
+    /// Endfield: force the 3D render target to the window resolution after settings refreshes.
+    var endfieldRenderTargetFix = false
+    /// Endfield: custom 3D render-target height; 0 means follow the window height.
+    var endfieldRenderTargetHeight = 0
     /// Endfield: double the target frame rate at runtime (no plugin needed).
     var endfieldFpsFix = false
     /// Endfield: gamepad haptics fix (controller matching + 4-motor output).
