@@ -104,7 +104,7 @@ static void hg_gate_install(void) {
     }
     if (!claimed) hg_gate_swizzle();
     rlog("[门] 安装完成：现有手柄 %lu 个，属性认领%s",
-         (unsigned long)count, claimed ? @"（无回退）" : @"失败 → getter 回退");
+         (unsigned long)count, claimed ? "（无回退）" : "失败 → getter 回退");
 }
 
 #pragma mark - 心跳辅助（控制器清单 + 手柄能力摘要）
