@@ -1,6 +1,9 @@
 import Foundation
 import UIKit
 
+// Upstream file kept as-is; the length is accepted.
+// swiftlint:disable file_length
+
 let settings = PlaySettings.shared
 
 @objc public final class PlaySettings: NSObject {
