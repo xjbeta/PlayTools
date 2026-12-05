@@ -1,37 +1,10 @@
 //
-//  EndfieldHapticsOut.m — [3. output] 4-motor fan-out + allocation/intensity
-//  (macOS CoreHaptics x Xbox layout)
+//  EndfieldHapticsOut.m — haptics output: sink L/R -> four motors (CoreHaptics, Xbox layout).
 //
-//  ══════════════════════════════════════════════════════════════════════════
-//  The haptics-output piece (the data source lives in EndfieldHapticsFix.m).
-//
-//    [3. output: allocation + intensity] (this file + EndfieldHapticsMap.h)
-//       allocation: the sink's two channels (L/R) -> 4 localities (slow -> grip, transient -> trigger)
-//       intensity: minimum-intensity linear stretch out = minPct + v*(1-minPct) (only lifts non-zero)
-//       tuning: every parameter is runtime-controlled (`hg_haptics_set(key, value)`), immediate
-//  ══════════════════════════════════════════════════════════════════════════
-//
-//  Pipeline:
-//    A1  swizzle -[GCDeviceHaptics createEngineWithLocality:] -> one engine per locality
-//    A2  swizzle -[CHHapticEngine createPlayerWithPattern:error:] (+Advanced) -> player class
-//    A3  hook -[sendParameters:atTime:error:] on that class -> zero the values, then call the
-//        original (**mutes the official path**)
-//    Data source: `AkMotionSink::Consume` two channels (EndfieldHapticsFix.m) -> hg_out_feed2
-//    -> our 4 motors
-//
-//  Allocation map (implementation = pure function `hg_map_step2` in EndfieldHapticsMap.h,
-//  shared with the offline tools):
-//    ch0 low/strong -> LeftHandle, ch1 high/weak -> RightHandle (industry consensus);
-//    each channel's slow part (8 Hz LP) -> grip, transient (residual >= 0.15, 150 ms debounce)
-//    -> that side's trigger pulse.
-//    Parameters (split / minPct / lphz / trigth / trigcd / pulsedecay / gripbleed) are changed
-//    at runtime by `hg_haptics_set(<key>, <value>)` (double-buffered atomic publish, lock-free
-//    read on the audio thread); defaults = `hg_map_defaults()`. **No control file, no script.**
-//
-//  Threading: A3 and the sink's Consume both run on the audio thread; logging goes through the
-//  ring buffer (EndfieldHapticsLog.h), and this file never allocates or blocks there.
-//  Gate 1 (playerIndex) and the data source live in EndfieldHapticsFix.m — do not mix them
-//  into this file's output/allocation code.
+//  A1 creates four locality engines, A2 learns the player class, A3 mutes the official path.
+//  Data comes from hg_out_feed2 (sink Consume). Parameters are changed at runtime by
+//  hg_haptics_set(); defaults live in EndfieldHapticsMap.h.
+//  A3 and Consume run on the audio thread: no allocation, no locks, ring-buffer logging.
 //
 #import "EndfieldHapticsOut.h"
 #import "EndfieldHapticsFix.h"      // notify the fix side at A1 (logs controllers())
@@ -59,59 +32,33 @@
 
 #pragma mark - Output state and parameters
 
-// Default stage 1 (4-motor fan-out); stage 0 (log only) is done. The default is in code; the
-// control thread passes it in at construction.
-// (launchctl setenv needs a GUI session and cannot be set here — see STATE §10.3.)
+// Stage 1 = 4-motor fan-out (default); the control thread passes it in at construction.
 static int g_stage = 1;
 // Isolation switch: 1 = mute official + our 4 motors take over (default); 0 = official
 // pass-through (A/B baseline). Runtime switch: `hg_haptics_set("isolate", 0)`.
 static _Atomic int g_isolate = 1;
 // "Our players are released" flag for official pass-through (avoids releasing every frame).
 static _Atomic int g_releasedForOfficial = 0;
-// Heartbeat: total frames from the new data source (sink Consume L/R) — returned by
-// `hg_out_batches()`. (A3 only mutes the official path and is no longer a data source.)
+// Total frames from the data source (sink Consume L/R), returned by hg_out_batches().
 static _Atomic int g_feedBatches = 0;
-// Time the last batch arrived (microseconds) — lets the heartbeat know how long upstream has
-// been silent, used to force-settle an open segment.
+// Last batch time (microseconds), used for force-settling an open segment.
 static _Atomic uint64_t g_lastBatchUs = 0;
-// Whether the motors are currently being driven with non-zero values — used to decide
-// "upstream stopped => drain". (The 4 players are **infinite-duration** events: without a new
-// value the motor holds the last one. Consume is **never called** while the motion bus is idle,
-// so without draining the motor keeps buzzing.)
+// Motors currently driven with non-zero values (upstream stopped => drain).
 static _Atomic int g_motorsLive = 0;
-// Time of the last **real frame** (from sink Consume) — the drainer uses it to detect that
-// the event came back. The drainer's own zeros do **not** count as real frames (that is why it
-// calls hg_feed_frame instead of hg_out_feed2).
+// Last real frame time; the drainer's own zeros do not count (it uses hg_feed_frame).
 static _Atomic uint64_t g_lastRealFeedUs = 0;
-// Allocation parameters (split / minPct / lp_hz / trig_th / trig_cd / pulse_decay /
-// grip_bleed) live in hg_map_params (EndfieldHapticsMap.h); `hg_haptics_set(key, value)`
-// changes them with a double-buffered **atomic publish** (g_pbuf/g_pidx below) — no control file.
+// Allocation parameters live in hg_map_params (EndfieldHapticsMap.h) and are published
+// atomically via g_pbuf/g_pidx by hg_haptics_set().
 
-// ── [EVT] segment stats: written by hg_out_feed2 (audio thread), settled by the control
-//    (drain) side. A single atomic flag provides mutual exclusion; if busy, skip — better to
-//    lose a line than to take a lock.
+// ── [EVT] segment stats: written by hg_out_feed2, settled by the control side (atomic flag). ──
 static double evStart = 0, evLast = 0, evSum = 0;
 static float  evPeak = 0, evPeakH = 0, evPeakT = 0;
 static int    evBatches = 0, evEndRun = 0;
 static _Atomic int evBusy = 0;
 
-// Minimum output intensity: linear stretch out = minPct + v*(1-minPct) with v = official raw
-// value (maps [0,1] into [minPct,1] so weak events are still felt).
-// Only applies to **non-zero** signals; v=0 still outputs 0, otherwise the motor buzzes
-// forever (the old "constant rumble in game" bug).
-// Normalization is gone; only allocation + minimum-intensity stretch remain; minPct = 0.30
-// (STATE §94).
-//
-// Parameters are **not hardcoded** any more: `hg_haptics_set(key, value)` changes them at
-// runtime, effective immediately. Example: `hg_haptics_set("minpct", 0.35)` lets you A/B
-// several values in one session without rebuilding or restarting.
-//
-//   -- Lock-free publish (audio thread spends one atomic load) --
-//   Double buffer + atomic index: the writer (control thread) fills the **inactive** buffer,
-//   then publishes the index; the reader (audio thread) does one `load acquire` and takes the
-//   pointer — lock-free, allocation-free, no retry loop.
-//   Do not use `_Atomic hg_map_params`: C11 atomic access to a large struct may fall back to
-//   libatomic's internal lock, which the audio thread must never touch.
+// Minimum intensity: out = minPct + v*(1-minPct); only lifts non-zero values (v=0 stays 0).
+// Parameters are published lock-free via a double buffer + atomic index; the audio thread does
+// one acquire load. Do not make the whole struct atomic (may take a libatomic lock).
 static hg_map_params          g_pbuf[2];
 static _Atomic(uintptr_t)     g_pidx = 0;      // active set is g_pbuf[g_pidx]
 static hg_map_state           g_mstate;        // read/written only by the audio thread (same as the old hg_fanout)
@@ -128,12 +75,8 @@ static id g_ourPl[4];
 static NSString *g_locName[4];
 static int g_ourCount = 0;
 
-// 2-motor fallback: whether this pad has **no** trigger locality (grips only).
-// hg_rebuild_engines (every A1, main thread) detects it and publishes it atomically; when 1,
-// hg_out_feed2 (audio thread) forces **pure routing** so both grips get the full envelope.
-// Reason: under split, the "transient -> trigger" paths are dropped (only g_ourCount paths are
-// sent) and the grips keep only the slow part, which is weaker.
-// See topics/03-输出-分配与强度.md §4.9.
+// 2-motor fallback: pad has no trigger locality (grips only). Published by hg_rebuild_engines;
+// when set, hg_out_feed2 forces pure routing so both grips get the full envelope.
 static _Atomic int g_noTriggers = 0;
 
 static id    g_paramPool[4];         // preallocated dynamic parameters (mutable, zero audio-thread allocation)
@@ -192,16 +135,12 @@ static id hg_createEngineWithLocality(id self, SEL _cmd, NSString *locality) {
     id engine = ((id (*)(id, SEL, id))g_origCreateEngine)(self, _cmd, locality);
     int idx = atomic_fetch_add(&g_a1n, 1) + 1;
 
-    // Do not "re-arm the window after every A1" here (historical plan A', reverted): it keeps
-    // the game in a "no controller" state during loading and breaks the pad on the login screen.
-    // Note: what was rejected is "open the window on every A1", not "open once at startup".
-    // See topics/05-错误记忆.md §2.2.
+    // Do not re-arm the window on every A1: it breaks the pad on the login screen.
 
     rlog("[A1 #%d] createEngineWithLocality: %s  -> engine=%p",
          idx, locality ? [locality UTF8String] : "(nil)", engine);
 
-    // Fix-side work at A1 (A1 timing / consume "stop old engine" requests / engine ledger and
-    // diagnostic logging).
+    // Fix-side work at A1: stop requests, engine ledger, diagnostics.
     hg_fix_on_a1(engine, idx);
 
     hg_rebuild_engines(self);   // output side: rebuild the 4 locality engines
@@ -210,16 +149,12 @@ static id hg_createEngineWithLocality(id self, SEL _cmd, NSString *locality) {
 
 #pragma mark - Stage 1: feed one envelope to four locality engines
 
-// ── 4-way fan-out (Wwise already shapes the signal -> send it as-is, no gating/filtering) ──
-// **No gain**: output = stretched pct, all four motors get the same value.
-// (The old master/grip/trigger gains and "trigger travel modulation" were removed — they
-// flattened the envelope and conflicted with pure routing.)
+// ── 4-way fan-out: send the shaped envelope as-is, no gains. ──
 
-// Called from A1: **rebuild** our four locality engines (follow the game lifecycle; no "build once").
+// Rebuild our four locality engines (called from A1).
 static void hg_rebuild_engines(id haptics) {
     if (g_stage < 1) return;
-    // Drop the old ones first (players depend on engines, so drop both).
-    // Must **stop before release** — otherwise the engine keeps the device (we used to only release).
+    // Drop players and engines first; stop before release or the engine keeps the device.
     {
         uint64_t t0 = now_us();
         int n = g_ourCount;
@@ -231,8 +166,7 @@ static void hg_rebuild_engines(id haptics) {
     }
     g_ourCount = 0;
 
-    // Diagnostics: the localities this pad actually supports (Apple documents this).
-    // Log only when the content changes — avoids a huge line on every A1.
+    // Log supported localities only when the content changes.
     id sup = ((id (*)(id, SEL))objc_msgSend)(haptics, sel_registerName("supportedLocalities"));
     char flat[160];
     hg_flat(flat, sizeof flat, sup ? [sup description] : nil);
@@ -245,9 +179,7 @@ static void hg_rebuild_engines(id haptics) {
     }
 
     NSString *want[4] = { @"Left Handle", @"Right Handle", @"Left Trigger", @"Right Trigger" };
-    // Adaptive: when separate Left/Right Handle are unsupported, fall back to the merged
-    // "Handles" locality (lossless when both grip channels carry the same value; Ebiten checks
-    // supportedLocalities first, same idea).
+    // Fall back to the merged "Handles" locality when separate grips are unsupported.
     if ([sup isKindOfClass:[NSSet class]] || [sup isKindOfClass:[NSArray class]]) {
         BOOL hasLH = [sup containsObject: @"Left Handle"];
         BOOL hasRH = [sup containsObject: @"Right Handle"];
@@ -272,9 +204,7 @@ static void hg_rebuild_engines(id haptics) {
     }
     rlog("[S1] rebuilt %d locality engines", g_ourCount);
 
-    // 2-motor fallback: if either trigger locality is missing, force pure routing so both
-    // grips get the full envelope (under split the transient paths would be wasted and the
-    // result weaker; see the g_noTriggers comment). Log only on state change.
+    // 2-motor fallback: force pure routing; log only on state change.
     {
         int noTrig = !(gotTrig[0] && gotTrig[1]);
         static int lastNoTrig = -1;
@@ -340,18 +270,11 @@ static bool hg_create_player(int i) {
 
 static void hg_release_players(void);   // forward declaration (defined below)
 
-// ── Allocation map (two channels): sink L/R -> 4 localities (Xbox layout) ──────────────
-//    ch0 low/strong -> LeftHandle, ch1 high/weak -> RightHandle; transients -> their trigger.
-//    The map is `hg_map_step2` in EndfieldHapticsMap.h (pure function, shared with the offline
-//    tools); `hg_haptics_set(key, value)` drives its parameters at runtime.
-//    A3 is no longer a data source — it only mutes the official path (see hg_sendParameters).
-//    Data source and industry references: topics/07-...signal-sources.md §8,
-//    topics/08-...prior-art.md §5.
+// ── Allocation map: sink L/R -> 4 localities (hg_map_step2 in EndfieldHapticsMap.h). ──
+//    ch0 low/strong -> LeftHandle, ch1 high/weak -> RightHandle; transients -> triggers.
 
-// ── Core: run the map once and send to 4 motors (shared by sink frames and the drainer) ──
-//   **Touches no upstream state** (g_lastBatchUs / g_lastRealFeedUs / heartbeat counters), so
-//   the drainer can reuse it for zeros without being mistaken for "upstream is back".
-//   vL / vR = raw left/right values (**no scaling**); t_us = frame time (microsecond wall clock).
+// ── Core: run the map once and send to 4 motors (sink frames and the drainer share it). ──
+//   Touches no upstream state. vL/vR = raw values; t_us = frame time in microseconds.
 static void hg_feed_frame(float vL, float vR, uint64_t t_us, float motorOut[4]) {
     // Parameter snapshot: one acquire load (the control thread may switch buffers every 150 ms).
     const hg_map_params *prm = hg_params_now();
@@ -459,19 +382,9 @@ void hg_out_feed2(float vL, float vR, uint64_t t_us, float motorOut[4]) {
 
 #pragma mark - Drain: after upstream stops, keep feeding zeros at the map frame rate
 
-//   Fix for "rumble never stops": players are **infinite-duration** events, so without a new
-//   value they hold the last one; and sink Consume is **never called** while the motion bus is
-//   idle, so the pulse decay freezes when upstream stops. Sending one zero is a hard cut;
-//   instead the drainer feeds zeros every HG_MAP_DT_SEC until the map state reaches zero
-//   naturally — equivalent to upstream feeding zeros, with the same tail shape.
-//
-//   "How long upstream silence means the end" **matches official**: AkMotionSink itself uses
-//   0.1 s (renewed by data, stopped after 0.1 s of silence), so we use 0.1 s too.
-//   See haptics/STATE.md §104,
-//   haptics/memory/topics/07-endfield-haptics-signal-sources.md §9.
-//   Actual end time = this threshold + control tick granularity (150 ms) => 100-250 ms.
-//   Start only on the control thread (hg_out_idle_tick), stop only on the drain thread
-//   (handler); the g_draining atomic keeps resume/suspend strictly paired.
+//   Players are infinite-duration and Consume is not called when the bus idles; the drainer
+//   feeds zeros at the map frame rate until the state reaches zero. Silence threshold = 0.1 s
+//   (same as AkMotionSink); start on the control thread, stop on the drain thread.
 #define HG_IDLE_END_US  100000ull        // 0.1 s (same as official)
 
 static dispatch_source_t g_drainTimer = nil;
@@ -516,9 +429,7 @@ static void hg_drain_stop(void) {
     rlog("[OUT] drain finished (pulses reached zero)");
 }
 
-// Called by the control thread every tick: upstream silent >= HG_IDLE_END_US (0.1 s, same as
-// official) and motors still live -> start the drainer.
-// (0.1 s >> frame interval ~10.7 ms ≈ 9 frames, so only a real end triggers it.)
+// Called every control tick: upstream silent >= 0.1 s and motors still live -> start the drainer.
 void hg_out_idle_tick(void) {
     if (g_stage < 1 || !g_isolate) return;
     uint64_t lb = atomic_load(&g_lastBatchUs);
@@ -579,9 +490,7 @@ static BOOL hg_sendParameters(id self, SEL _cmd, NSArray *params,
                             " | ...%lu more not logged", (unsigned long)(n - k));
         rlog("%s", lbuf);
     }
-    // ── Mute the official haptics (controlled by the isolation switch) ──
-    //   isolate=1: zero the official values and mute; our 4 motors take over
-    //   isolate=0: official pass-through (A/B against the official feel); our motors silent
+    // Mute the official haptics when isolate=1; isolate=0 = official pass-through.
     BOOL r = YES;
     if (g_isolate && n > 0 && n <= 8) {
         float saved[8] = {0};
@@ -602,9 +511,7 @@ static BOOL hg_sendParameters(id self, SEL _cmd, NSArray *params,
                 (self, _cmd, params, t, err);
     }
 
-    // A3 is **no longer a data source** — data comes from `AkMotionSink::Consume` (see
-    // hg_out_feed2). Here it only zeros and mutes the official path (the g_isolate block above
-    // has already zeroed and called the original).
+    // A3 is not a data source; it only mutes the official path (data comes from hg_out_feed2).
     atomic_store(&g_in_a3, 0);
     return r;
 }
@@ -654,8 +561,7 @@ static id hg_createPlayerWithPattern(id self, SEL _cmd, id pattern, NSError **er
     return player;
 }
 
-// A2b: advanced players — previously "log only", but if the game uses this path we would
-// receive no sendParameters at all (the game rumbles while our log stays empty).
+// A2b: advanced players — if the game uses this path, hooking it is the only way to see data.
 static IMP g_origCreateAdvancedPlayer = NULL;
 static id hg_createAdvancedPlayerWithPattern(id self, SEL _cmd, id pattern, NSError **err) {
     if (atomic_load(&g_in_a2))
@@ -746,9 +652,7 @@ void hg_out_settle_evt_if_idle(void) {
 void hg_out_init(int stage) {
     g_stage = stage;
 
-    // Initial parameters = EndfieldHapticsMap.h defaults (the set the user accepted, field for
-    // field); `hg_haptics_set(key, value)` changes them at runtime — no control file, no env
-    // var, no script (STATE §103).
+    // Initial parameters = EndfieldHapticsMap.h defaults.
     hg_map_params p0 = hg_map_defaults();
     g_pbuf[0] = p0;
     g_pbuf[1] = p0;
@@ -757,9 +661,7 @@ void hg_out_init(int stage) {
 
     char line[192];
     hg_params_line(line, sizeof line, &p0);
-    // Put the "upstream silence" threshold in the banner too — it is the constant that
-    // **matches official** (AkMotionSink's 0.1 s renewal) and doubles as an ASCII canary
-    // (`idleEnd=100ms`) to confirm it took effect after a version change.
+    // idleEnd also serves as an ASCII canary in the banner after a version change.
     size_t n = strlen(line);
     snprintf(line + n, sizeof line - n, " idleEnd=%llums",
              (unsigned long long)(HG_IDLE_END_US / 1000));

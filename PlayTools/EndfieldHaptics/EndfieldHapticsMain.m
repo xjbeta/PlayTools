@@ -1,15 +1,7 @@
 //
-//  EndfieldHapticsMain.m — assembly entry + control (drain) thread
-//
-//  Startup: read stage -> start the control thread (logging + control plane) -> init output ->
-//  install hooks (output + fix).
-//  Control thread (150 ms/tick):
-//    runtime duties: drain, logging, heartbeat (installs are driven by image load / pad connect)
-//    hg_out_idle_tick() — upstream silent >= 0.1 s (matches official, STATE §104) -> start the
-//                         drainer (feeds zeros so pulses fade out)
-//    hg_log_flush() — flush the ring buffer to disk
-//    heartbeat (every 6 s; every 30 s while quiet): [HB] counters + [EVT] force-settle +
-//    [CTRL] controller list
+//  EndfieldHapticsMain.m — assembly entry + control (drain) thread.
+//  Starts the control thread, initializes output, and installs both hook sets.
+//  The control thread runs every 150 ms: drain check, log flush, heartbeat.
 //
 #import <Foundation/Foundation.h>
 #include <pthread.h>
