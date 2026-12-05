@@ -176,6 +176,9 @@ let settings = PlaySettings.shared
     /// Endfield: double the target frame rate at runtime (no plugin needed).
     @objc lazy var endfieldFpsFix = extraSettingsData.endfieldFpsFix
 
+    /// Endfield: multiplier on the streaming (HLOD) load radii (1.0 = the game's own value).
+    @objc lazy var endfieldStreamingScale = extraSettingsData.endfieldStreamingScale
+
     /// Endfield: gamepad haptics fix (controller matching + 4-motor output).
     @objc lazy var endfieldHaptics = extraSettingsData.endfieldHaptics
 
@@ -421,6 +424,8 @@ struct ExtraAppSettingsData: Codable {
     var endfieldRenderTargetHeight = 0
     /// Endfield: double the target frame rate at runtime (no plugin needed).
     var endfieldFpsFix = false
+    /// Endfield: multiplier on the streaming (HLOD) load radii (1.0 = the game's own value).
+    var endfieldStreamingScale: Double = 1.0
     /// Endfield: gamepad haptics fix (controller matching + 4-motor output).
     var endfieldHaptics = false
     /// Endfield: master-volume boost in percent (100 = off, 150 = x1.5).

@@ -121,6 +121,11 @@ import GameController
         if PlaySettings.shared.endfieldFpsFix {
             EndfieldFpsFixStart()
         }
+        // Streaming radii: a multiplier over what the device tier picked (1.0 = off). Not a
+        // toggle - the module reads the scale itself and no-ops at 1.0.
+        if PlaySettings.shared.endfieldStreamingScale > 1.0 {
+            EndfieldStreamingFixStart()
+        }
         if PlaySettings.shared.endfieldHaptics {
             EndfieldHapticsStart()
         }

@@ -49,6 +49,10 @@ void *EndfieldRuntimeMethodPointer(void *method);
 /// Address of a static field's storage, or NULL.
 void *EndfieldRuntimeStaticFieldAddress(void *klass, const char *name);
 
+/// Instance-field offset (relative to the object pointer) for a field looked up by name,
+/// including fields declared on a base class. Returns -1 when the field is unknown.
+int EndfieldRuntimeFieldOffset(void *klass, const char *name);
+
 /// Base address of the loaded UnityFramework image, or NULL.
 void *EndfieldRuntimeImageBase(void);
 
