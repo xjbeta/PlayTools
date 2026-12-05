@@ -1,7 +1,8 @@
 //
-//  haptics_log.h —— 日志底座（供「输出」「修复」「主控」三方共用）
+//  EndfieldHapticsLog.h — logging base shared by output / fix / control
 //
-//  线程约束：A3 在音频线程上被调用 → 生产者走无锁环形缓冲，消费者（主控线程）落盘。
+//  Threading: A3 runs on the audio thread, so producers write to a lock-free ring buffer and
+//  the control thread flushes it to disk.
 //
 #pragma once
 #import <Foundation/Foundation.h>
@@ -9,22 +10,24 @@
 #include <stddef.h>
 #include <stdio.h>
 
-// 微秒级墙钟（gettimeofday）
+// Microsecond wall clock (gettimeofday).
 uint64_t now_us(void);
 
-// 生产者：任意线程（含音频线程）。无锁、无分配、不阻塞；每行自动加 HH:MM:SS.mmm 时间戳。
+// Producer: any thread (including audio). Lock-free, allocation-free, never blocks.
+// Each line gets an automatic HH:MM:SS.mmm prefix.
 void rlog(const char *fmt, ...);
 
-// 把多行描述压成单行 —— NSSet/NSArray 的 description 自带换行，
-// 直接打进日志会产生"没有时间戳的残行"，破坏按行/按时间的过滤。
+// Flatten a multi-line description into one line — NSSet/NSArray descriptions contain
+// newlines, which would create timestamp-less fragments and break line/time filtering.
 void hg_flat(char *out, size_t n, NSString *s);
 
-// 环形缓冲满而丢弃的行数（全量记录时必须可见，否则"没看到"和"丢了"分不开）
+// Number of lines dropped because the ring was full (must stay visible when logging
+// everything; otherwise "not seen" and "dropped" are indistinguishable).
 int hg_log_dropped(void);
 
-// 打开日志文件并打启动横幅（依次尝试 HG_HAPTICS_LOG / 容器 Data / tmpdir / /tmp）。
-// 返回 NULL = 全部失败 → 调用方直接收摊。
+// Open the log file and print the startup banner (tries HG_HAPTICS_LOG / container Data /
+// tmpdir / /tmp in order). Returns NULL if all fail — the caller should bail out.
 FILE *hg_log_begin(int stage);
 
-// 消费者：把环形缓冲里现有行写到 f 并 flush。
+// Consumer: write the lines currently in the ring to f and flush.
 void hg_log_flush(FILE *f);

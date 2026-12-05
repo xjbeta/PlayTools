@@ -1,5 +1,5 @@
 //
-//  haptics_log.m —— 无锁环形缓冲日志（音频线程安全）
+//  EndfieldHapticsLog.m — lock-free ring-buffer logging (audio-thread safe)
 //
 #import "EndfieldHapticsLog.h"
 #include <stdatomic.h>
@@ -10,14 +10,15 @@
 #include <unistd.h>
 #include <sys/time.h>
 
-#define RING_N    32768   // 全量记 A3（每批一行）需大缓冲；BSS 惰性分配，不占常驻
+#define RING_N    32768   // full A3 logging (one line per batch) needs a big buffer; BSS is lazily allocated
 #define HG_LINE_MAX 256
 
 static char g_ring[RING_N][HG_LINE_MAX];
 static _Atomic uint32_t g_head = 0;
 static _Atomic uint32_t g_tail = 0;
 static char g_log_path[1024] = {0};
-// ★ 环形缓冲满导致丢弃的行数 —— 全量记录时必须可见，否则"没看到"和"丢了"分不开
+// Lines dropped because the ring was full — must stay visible when logging everything,
+// otherwise "not seen" and "dropped" are indistinguishable.
 static _Atomic int g_logDropped = 0;
 
 uint64_t now_us(void) {
@@ -36,16 +37,17 @@ void hg_flat(char *out, size_t n, NSString *s) {
     out[j] = 0;
 }
 
-// 生产者：任何线程（含音频线程）。无锁、无分配、不阻塞。
+// Producer: any thread (including audio). Lock-free, allocation-free, never blocks.
 void rlog(const char *fmt, ...) {
     uint32_t h = atomic_load_explicit(&g_head, memory_order_relaxed);
     uint32_t t = atomic_load_explicit(&g_tail, memory_order_acquire);
-    if (h - t >= RING_N) {                       // 满则丢弃，绝不阻塞音频线程
-        atomic_fetch_add(&g_logDropped, 1);      // ★ 但必须记账，否则遗漏无从察觉
+    if (h - t >= RING_N) {                       // full: drop, never block the audio thread
+        atomic_fetch_add(&g_logDropped, 1);      // but keep count, or the gap is invisible
         return;
     }
     char *slot = g_ring[h % RING_N];
-    // ★ 每行自动加墙钟时间戳 HH:MM:SS.mmm —— 便于与玩家动作时刻对齐（原来只有 [EVT] 有）
+    // Prefix every line with a wall-clock HH:MM:SS.mmm timestamp so it can be aligned with
+    // player actions (previously only [EVT] lines had one).
     struct timeval tsv; gettimeofday(&tsv, NULL);
     time_t tsec = (time_t)tsv.tv_sec;
     struct tm tmr; localtime_r(&tsec, &tmr);
@@ -62,8 +64,8 @@ int hg_log_dropped(void) {
     return atomic_load(&g_logDropped);
 }
 
-// 消费者：后台线程落盘。
-// ★ 沙箱应用写真实 /tmp 会被拒（fopen 返回 NULL）→ 依次尝试多个候选路径。
+// Consumer: flush to disk from a background thread.
+// A sandboxed app cannot write the real /tmp (fopen returns NULL) -> try candidates in order.
 FILE *hg_log_begin(int stage) {
     FILE *f = NULL;
     char tried[4][1024];
@@ -72,7 +74,7 @@ FILE *hg_log_begin(int stage) {
     const char *env = getenv("HG_HAPTICS_LOG");
     if (env && *env) snprintf(tried[n++], sizeof(tried[0]), "%s", env);
 
-    NSString *home = NSHomeDirectory();                 // 沙箱内=容器 Data 目录
+    NSString *home = NSHomeDirectory();                 // sandboxed: the container Data directory
     if (home) snprintf(tried[n++], sizeof(tried[0]), "%s/haptics_probe.log", [home UTF8String]);
 
     NSString *tmpd = NSTemporaryDirectory();
@@ -89,8 +91,8 @@ FILE *hg_log_begin(int stage) {
     }
     if (!f) return NULL;
 
-    fprintf(f, "=== EndfieldHaptics 启动 stage=%d pid=%d ===\n", stage, getpid());
-    fprintf(f, "=== 日志路径: %s ===\n", g_log_path);
+    fprintf(f, "=== EndfieldHaptics start stage=%d pid=%d ===\n", stage, getpid());
+    fprintf(f, "=== log path: %s ===\n", g_log_path);
     fflush(f);
     return f;
 }
