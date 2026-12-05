@@ -3,7 +3,7 @@
 //
 //  构造期：读 stage → 起主控线程（日志 + 控制面）→ 输出侧初始化 → 装钩子（输出 + 修复）
 //  主控线程（150ms/tick）：
-//    hg_fix_tick()   —— 门① 幂等补装 + 数据源懒装（sink Consume）
+//    运行期职责：排空、日志、心跳（安装由镜像加载 / 手柄连接事件驱动）
 //    hg_out_idle_tick() —— 上游静默 ≥0.1s（对齐官方，STATE §104）→ 启动排空器（喂 0 收尾）
 //    hg_log_flush()  —— 环形缓冲落盘
 //    心跳（每 6s 一行；静默时降到每 30s）：[HB] 计数 + [EVT] 强制结算 + [CTRL] 控制器清单
@@ -25,7 +25,6 @@ static void *hg_ctl_thread(void *arg) {
     if (!f) return NULL;
 
     for (;;) {
-        hg_fix_tick();
         hg_out_idle_tick();            // ★ 上游停发 → 4 马达归零（否则无限时长 player 一直震）
 
         hg_log_flush(f);
