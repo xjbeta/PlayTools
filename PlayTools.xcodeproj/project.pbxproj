@@ -23,6 +23,8 @@
 		01FDCDB83073B6D700F76B2D /* EndfieldFpsFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01FDCDB73073B6D700F76B2D /* EndfieldFpsFix.m */; };
 		01FDCDBA3073B6E100F76B2D /* EndfieldResolutionFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDCDB93073B6E100F76B2D /* EndfieldResolutionFix.h */; };
 		01FDCDBC3073B6E100F76B2D /* EndfieldResolutionFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01FDCDBB3073B6E100F76B2D /* EndfieldResolutionFix.m */; };
+		01FDE0033073B6E100F76B2D /* EndfieldRenderTargetFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDE0013073B6E100F76B2D /* EndfieldRenderTargetFix.h */; };
+		01FDE0043073B6E100F76B2D /* EndfieldRenderTargetFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01FDE0023073B6E100F76B2D /* EndfieldRenderTargetFix.m */; };
 		01FDCDBF3073CD3B00F76B2D /* EndfieldHapticsFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDCDBE3073CD3B00F76B2D /* EndfieldHapticsFix.h */; };
 		01FDCDC13073CD3B00F76B2D /* EndfieldHapticsFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01FDCDC03073CD3B00F76B2D /* EndfieldHapticsFix.m */; settings = {COMPILER_FLAGS = "-fno-objc-arc"; }; };
 		01FDCDC33073CD3B00F76B2D /* EndfieldHapticsLog.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDCDC23073CD3B00F76B2D /* EndfieldHapticsLog.h */; };
@@ -155,6 +157,8 @@
 		01FDCDB73073B6D700F76B2D /* EndfieldFpsFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldFpsFix.m; sourceTree = "<group>"; };
 		01FDCDB93073B6E100F76B2D /* EndfieldResolutionFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldResolutionFix.h; sourceTree = "<group>"; };
 		01FDCDBB3073B6E100F76B2D /* EndfieldResolutionFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldResolutionFix.m; sourceTree = "<group>"; };
+		01FDE0013073B6E100F76B2D /* EndfieldRenderTargetFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldRenderTargetFix.h; sourceTree = "<group>"; };
+		01FDE0023073B6E100F76B2D /* EndfieldRenderTargetFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldRenderTargetFix.m; sourceTree = "<group>"; };
 		01FDCDBE3073CD3B00F76B2D /* EndfieldHapticsFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldHapticsFix.h; sourceTree = "<group>"; };
 		01FDCDC03073CD3B00F76B2D /* EndfieldHapticsFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldHapticsFix.m; sourceTree = "<group>"; };
 		01FDCDC23073CD3B00F76B2D /* EndfieldHapticsLog.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldHapticsLog.h; sourceTree = "<group>"; };
@@ -295,6 +299,8 @@
 				01FDCDB73073B6D700F76B2D /* EndfieldFpsFix.m */,
 				01FDCDB93073B6E100F76B2D /* EndfieldResolutionFix.h */,
 				01FDCDBB3073B6E100F76B2D /* EndfieldResolutionFix.m */,
+				01FDE0013073B6E100F76B2D /* EndfieldRenderTargetFix.h */,
+				01FDE0023073B6E100F76B2D /* EndfieldRenderTargetFix.m */,
 				01437B0A3077C9360039DF28 /* EndfieldVolumeFix.h */,
 				01437B0C3077C9400039DF28 /* EndfieldVolumeFix.m */,
 				01278E1330C053E500AA78A2 /* EndfieldPowerToastFix.h */,
@@ -687,6 +693,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				01FDCDBA3073B6E100F76B2D /* EndfieldResolutionFix.h in Headers */,
+				01FDE0033073B6E100F76B2D /* EndfieldRenderTargetFix.h in Headers */,
 				01FDCDAE3072D33B00F76B2D /* EndfieldMouseDelta.h in Headers */,
 				01FDCDB63073B6D700F76B2D /* EndfieldFpsFix.h in Headers */,
 				AA71986E287A81A000623C15 /* NSObject+Swizzle.h in Headers */,
@@ -893,6 +900,7 @@
 				9562D1532AB484FD002C329D /* EventAdapter.swift in Sources */,
 				AA7197A2287A481500623C15 /* CircleMenu.swift in Sources */,
 				01FDCDBC3073B6E100F76B2D /* EndfieldResolutionFix.m in Sources */,
+				01FDE0043073B6E100F76B2D /* EndfieldRenderTargetFix.m in Sources */,
 				954389CE2B39F26600B063BB /* ElementView.swift in Sources */,
 				B66E65002C936EA100E48FD0 /* PlayedAppleDBConstants.swift in Sources */,
 				01FDCDC13073CD3B00F76B2D /* EndfieldHapticsFix.m in Sources */,
