@@ -93,6 +93,87 @@ void EndfieldRuntimeLog(NSString *format, ...) {
 }
 
 // ---------------------------------------------------------------------------
+// Shared install retry driver.
+//
+// Every fix that waits for il2cpp or a scene reports its progress through one 2 s timer here,
+// so the cadence, the attempt budget and the give-up bookkeeping live in a single place.
+// ---------------------------------------------------------------------------
+
+@interface EFRetryEntry : NSObject
+@property (nonatomic, copy) NSString *name;
+@property (nonatomic, copy) EndfieldRetryResult (^step)(void);
+@property (nonatomic, copy) void (^giveUp)(void);
+@property (nonatomic, assign) int remaining;
+@property (nonatomic, assign) int total;
+@end
+
+@implementation EFRetryEntry
+@end
+
+static NSMutableArray<EFRetryEntry *> *ef_rt_retry_queue = nil;
+static dispatch_source_t ef_rt_retry_timer = nil;
+static const int64_t ef_rt_retry_interval_ns = 2 * NSEC_PER_SEC;
+
+static void ef_rt_retry_tick(void) {
+    if (!EndfieldRuntimeIsGame()) {
+        [ef_rt_retry_queue removeAllObjects];
+        return;
+    }
+    // Snapshot: a step may queue more work while we iterate.
+    for (EFRetryEntry *entry in [ef_rt_retry_queue copy]) {
+        if (![ef_rt_retry_queue containsObject:entry]) { continue; }
+        EndfieldRetryResult result = entry.step != nil ? entry.step() : EndfieldRetryAbort;
+        if (result == EndfieldRetryDone || result == EndfieldRetryAbort) {
+            [ef_rt_retry_queue removeObject:entry];
+            continue;
+        }
+        entry.remaining -= 1;
+        if (entry.remaining > 0) { continue; }
+        [ef_rt_retry_queue removeObject:entry];
+        EndfieldRuntimeLog(@"[ZEF] %@: gave up after %d attempts",
+                           entry.name, entry.total);
+        if (entry.giveUp != nil) { entry.giveUp(); }
+    }
+}
+
+static void ef_rt_retry_resume(void) {
+    if (ef_rt_retry_timer != nil) { return; }
+    ef_rt_retry_timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0,
+                                               dispatch_get_main_queue());
+    dispatch_source_set_timer(ef_rt_retry_timer, DISPATCH_TIME_NOW,
+                              (uint64_t)ef_rt_retry_interval_ns, 0);
+    dispatch_source_set_event_handler(ef_rt_retry_timer, ^{
+        ef_rt_retry_tick();
+        if (ef_rt_retry_queue.count == 0) {
+            dispatch_source_cancel(ef_rt_retry_timer);
+            ef_rt_retry_timer = nil;
+        }
+    });
+    dispatch_resume(ef_rt_retry_timer);
+}
+
+void EndfieldRuntimeRetryInstall(NSString *name, int maxAttempts,
+                                 EndfieldRetryResult (^step)(void),
+                                 void (^giveUp)(void)) {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            EndfieldRuntimeRetryInstall(name, maxAttempts, step, giveUp);
+        });
+        return;
+    }
+    if (maxAttempts <= 0) { maxAttempts = 1; }
+    if (ef_rt_retry_queue == nil) { ef_rt_retry_queue = [NSMutableArray array]; }
+    EFRetryEntry *entry = [[EFRetryEntry alloc] init];
+    entry.name = name.length > 0 ? name : @"install";
+    entry.step = step;
+    entry.giveUp = giveUp;
+    entry.remaining = maxAttempts;
+    entry.total = maxAttempts;
+    [ef_rt_retry_queue addObject:entry];
+    ef_rt_retry_resume();
+}
+
+// ---------------------------------------------------------------------------
 // il2cpp entry points, resolved by symbol name.
 // ---------------------------------------------------------------------------
 

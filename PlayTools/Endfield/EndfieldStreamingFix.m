@@ -99,9 +99,7 @@ static const char *const ef_ss_field_value = "<paramValue>k__BackingField";
 static const char *const ef_ss_field_default_value = "<defaultValue>k__BackingField";
 static const char *const ef_ss_refresh_name = "RefreshInternal";
 
-// Same cadence as the other Endfield hooks: 2 s x 60, starting at launch.
-static const int ef_ss_max_attempts = 60;
-static const int64_t ef_ss_retry_ns = 2 * NSEC_PER_SEC;
+// The shared runtime driver retries every 2 s; the probes re-read the values afterwards.
 static const int64_t ef_ss_probe_ns = 25 * NSEC_PER_SEC;
 static const int64_t ef_ss_probe_late_ns = 180 * NSEC_PER_SEC;
 
@@ -359,29 +357,26 @@ static void ef_ss_probe_at(int64_t delay, bool late) {
     });
 }
 
-static void ef_ss_attempt(int remaining) {
-    if (ef_ss_done || !EndfieldRuntimeIsGame()) { return; }
-
+static EndfieldRetryResult ef_ss_step(void) {
+    if (ef_ss_done) { return EndfieldRetryDone; }
     if (ef_ss_apply()) {
         ef_ss_done = true;
         EndfieldRuntimeNote("streaming", true);
         ef_ss_probe_at(ef_ss_probe_ns, false);
         ef_ss_probe_at(ef_ss_probe_late_ns, true);
-        return;
+        return EndfieldRetryDone;
     }
+    return EndfieldRetryAgain;
+}
 
-    if (remaining <= 0) {
-        void *klass = EndfieldRuntimeClass("", ef_ss_params_class);
-        void *slot = klass != NULL
-            ? EndfieldRuntimeStaticFieldAddress(klass, ef_ss_params_static) : NULL;
-        EndfieldRuntimeLog(@"[ZEF] streaming: %s never resolved "
-                           @"(class %p, s_parameters %p), not applied",
-                           ef_ss_params_class, klass, slot);
-        EndfieldRuntimeNote("streaming", false);
-        return;
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ef_ss_retry_ns),
-                   dispatch_get_main_queue(), ^{ ef_ss_attempt(remaining - 1); });
+static void ef_ss_give_up(void) {
+    void *klass = EndfieldRuntimeClass("", ef_ss_params_class);
+    void *slot = klass != NULL
+        ? EndfieldRuntimeStaticFieldAddress(klass, ef_ss_params_static) : NULL;
+    EndfieldRuntimeLog(@"[ZEF] streaming: %s never resolved "
+                       @"(class %p, s_parameters %p), not applied",
+                       ef_ss_params_class, klass, slot);
+    EndfieldRuntimeNote("streaming", false);
 }
 
 void EndfieldStreamingFixStart(void) {
@@ -400,5 +395,9 @@ void EndfieldStreamingFixStart(void) {
 
     EndfieldRuntimeLog(@"[ZEF] streaming: start with x%.2f (RefreshInternal hook)",
                        ef_ss_scale);
-    ef_ss_attempt(ef_ss_max_attempts);
+    EndfieldRuntimeRetryInstall(@"streaming", 60, ^EndfieldRetryResult {
+        return ef_ss_step();
+    }, ^{
+        ef_ss_give_up();
+    });
 }

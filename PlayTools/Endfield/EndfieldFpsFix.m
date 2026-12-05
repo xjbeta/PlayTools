@@ -19,12 +19,11 @@
 
 #include <stdint.h>
 
-static const int ef_fps_max_attempts = 30;
-static const int64_t ef_fps_retry_ns = 2 * NSEC_PER_SEC;
 static const uint32_t ef_fps_original = 0xAA0003F3u;     // mov x19, x0
 static const uint32_t ef_fps_doubled = 0x8B000013u;      // add x19, x0, x0
 
 static bool ef_fps_patched = false;
+static bool ef_fps_warned = false;
 
 static bool ef_fps_patch_trampoline(void) {
     if (ef_fps_patched) { return true; }
@@ -50,12 +49,18 @@ static bool ef_fps_patch_trampoline(void) {
         }
     }
     if (site == NULL) {
-        EndfieldRuntimeLog(@"[ZEF] fps x2: `mov x19,x0` not found in the trampoline, not patched");
+        if (!ef_fps_warned) {
+            ef_fps_warned = true;
+            EndfieldRuntimeLog(@"[ZEF] fps x2: `mov x19,x0` not found in the trampoline, not patched");
+        }
         EndfieldRuntimeNote("fps x2", false);
         return false;
     }
     if (!EndfieldRuntimeWriteMemory(site, &ef_fps_doubled, sizeof(ef_fps_doubled))) {
-        EndfieldRuntimeLog(@"[ZEF] fps x2: write failed");
+        if (!ef_fps_warned) {
+            ef_fps_warned = true;
+            EndfieldRuntimeLog(@"[ZEF] fps x2: write failed");
+        }
         EndfieldRuntimeNote("fps x2", false);
         return false;
     }
@@ -65,20 +70,12 @@ static bool ef_fps_patch_trampoline(void) {
     return true;
 }
 
-static void ef_fps_attempt(int remaining) {
-    if (ef_fps_patched || !EndfieldRuntimeIsGame()) { return; }
-
-    if (ef_fps_patch_trampoline()) { return; }
-
-    if (remaining <= 0) {
-        EndfieldRuntimeLog(@"[ZEF] fps x2: set_targetFrameRate trampoline not patched, giving up");
-        return;
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ef_fps_retry_ns),
-                   dispatch_get_main_queue(), ^{ ef_fps_attempt(remaining - 1); });
-}
-
 void EndfieldFpsFixStart(void) {
     if (ef_fps_patched || !EndfieldRuntimeIsGame()) { return; }
-    ef_fps_attempt(ef_fps_max_attempts);
+    EndfieldRuntimeRetryInstall(@"fps x2", 60, ^EndfieldRetryResult {
+        if (ef_fps_patched) { return EndfieldRetryDone; }
+        return ef_fps_patch_trampoline() ? EndfieldRetryDone : EndfieldRetryAgain;
+    }, ^{
+        EndfieldRuntimeLog(@"[ZEF] fps x2: set_targetFrameRate trampoline not patched, giving up");
+    });
 }
