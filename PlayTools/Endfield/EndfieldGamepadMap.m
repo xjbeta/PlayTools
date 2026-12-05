@@ -135,45 +135,25 @@ static BOOL ef_patch_supports_touch(void) {
     return NO;
 }
 
-@interface EFGamepadMap : NSObject @end
-@implementation EFGamepadMap
-
-// The source must outlive +start: under ARC a bare local dispatch_source_t is released on
-// return and cancelled before it can fire. Keep the strong reference here instead.
-static dispatch_source_t ef_timer = nil;
-
-+ (void)start {
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{
-        EndfieldRuntimeLog(@"[ZEF] gamepad map: start");
-
-        // A private queue, not the main queue: Unity does not service the main dispatch queue
-        // on its own (PlayTools drains it with a CADisplayLink), so this must not depend on it.
-        // The engine needs a moment to come up, so the patch is retried until it lands.
-        dispatch_queue_t queue = dispatch_queue_create("playcover.endfield.gamepadmap",
-                                                       DISPATCH_QUEUE_SERIAL);
-        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue);
-        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
-                                  (uint64_t)(1.0 * NSEC_PER_SEC), 0);
-        dispatch_source_set_event_handler(timer, ^{
-            BOOL mobile = ef_patch_is_mobile();
-            BOOL touch = ef_patch_supports_touch();
-            if (mobile && touch) {
-                dispatch_source_cancel(timer);
-                EndfieldRuntimeLog(@"[ZEF] gamepad map: isMobile + supportsTouch patches installed");
-            }
-        });
-        ef_timer = timer;
-        dispatch_resume(timer);
-    });
-}
-
-@end
-
 void EndfieldGamepadMapStart(void) {
     // Endfield only - the entry point is shared by every game PlayTools launches.
-    if (!EndfieldRuntimeIsGame()) {
-        return;
-    }
-    [EFGamepadMap start];
+    if (!EndfieldRuntimeIsGame()) { return; }
+
+    static bool started = false;
+    if (started) { return; }
+    started = true;
+
+    EndfieldRuntimeLog(@"[ZEF] gamepad map: start");
+    // DeviceInfo comes up with il2cpp; the shared 2 s driver retries until both patches land.
+    EndfieldRuntimeRetryInstall(@"gamepad map", 60, ^EndfieldRetryResult {
+        BOOL mobile = ef_patch_is_mobile();
+        BOOL touch = ef_patch_supports_touch();
+        if (mobile && touch) {
+            EndfieldRuntimeLog(@"[ZEF] gamepad map: isMobile + supportsTouch patches installed");
+            return EndfieldRetryDone;
+        }
+        return EndfieldRetryAgain;
+    }, ^{
+        EndfieldRuntimeLog(@"[ZEF] gamepad map: DeviceInfo patches never landed");
+    });
 }
