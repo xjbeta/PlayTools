@@ -32,6 +32,21 @@ void EndfieldRuntimeNote(const char *component, bool ok);
 /// Log a one-line summary of every recorded component (installed / failed).
 void EndfieldRuntimeLogStatus(void);
 
+/// Result of one attempt driven by EndfieldRuntimeRetryInstall.
+typedef NS_ENUM(NSInteger, EndfieldRetryResult) {
+    EndfieldRetryDone = 0,      // installed: drop the entry
+    EndfieldRetryAgain,         // not ready: try again on the next tick
+    EndfieldRetryAbort,         // can never succeed: drop the entry
+};
+
+/// Queue `step` on the shared install driver: it runs at once, then every 2 s until it reports
+/// Done or Abort, or `maxAttempts` attempts have been made (then a give-up line is logged and
+/// `giveUp` runs). This keeps every Endfield fix on one cadence instead of each module running
+/// its own dispatch_after loop.
+void EndfieldRuntimeRetryInstall(NSString *name, int maxAttempts,
+                                 EndfieldRetryResult (^step)(void),
+                                 void (^giveUp)(void));
+
 /// Append a timestamped line to <container>/Data/pt_endfield.log.
 void EndfieldRuntimeLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 

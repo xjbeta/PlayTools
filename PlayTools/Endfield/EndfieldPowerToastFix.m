@@ -40,9 +40,6 @@
 #include <stdbool.h>
 #include <sys/mman.h>
 
-static const int ef_pt_max_attempts = 60;          // class lookup retries, 2 s apart
-static const int64_t ef_pt_retry_ns = 2 * NSEC_PER_SEC;
-
 static bool ef_pt_ready = false;
 static int ef_pt_calls = 0;
 
@@ -255,20 +252,14 @@ static void ef_pt_install(void) {
 
 #pragma mark - Install
 
-static void ef_pt_attempt(int remaining) {
-    if (ef_pt_ready || !EndfieldRuntimeIsGame()) { return; }
-    ef_pt_install();
-    if (ef_pt_ready) { return; }
-    if (remaining <= 0) {
-        EndfieldRuntimeLog(@"[ZEF] text tap: gave up, classes never resolved");
-        EndfieldRuntimeNote("text tap", false);
-        return;
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ef_pt_retry_ns),
-                   dispatch_get_main_queue(), ^{ ef_pt_attempt(remaining - 1); });
-}
-
 void EndfieldPowerToastFixStart(void) {
     if (ef_pt_ready || !EndfieldRuntimeIsGame()) { return; }
-    ef_pt_attempt(ef_pt_max_attempts);
+    EndfieldRuntimeRetryInstall(@"text tap", 60, ^EndfieldRetryResult {
+        if (ef_pt_ready) { return EndfieldRetryDone; }
+        ef_pt_install();
+        return ef_pt_ready ? EndfieldRetryDone : EndfieldRetryAgain;
+    }, ^{
+        EndfieldRuntimeLog(@"[ZEF] text tap: gave up, classes never resolved");
+        EndfieldRuntimeNote("text tap", false);
+    });
 }

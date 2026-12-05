@@ -34,11 +34,6 @@ static bool ef_rt_patched = false;
 static bool ef_rt_metadata_warned = false;
 static int32_t ef_rt_target_height = 0;
 
-// Match the other Endfield name-resolved hooks: start immediately and retry, instead of
-// duplicating EndfieldRuntimeClass's six-second il2cpp init gate here.
-static const int ef_rt_max_attempts = 60;
-static const int64_t ef_rt_retry_ns = 2 * NSEC_PER_SEC;
-
 /// ARM64 `movz Wd, #imm16`.
 static uint32_t ef_rt_movz(uint32_t reg, uint32_t imm16) {
     return 0x52800000u | ((imm16 & 0xFFFFu) << 5) | (reg & 0x1Fu);
@@ -204,12 +199,13 @@ static void *ef_rt_resolution_settings_class(void) {
 
 /// Metadata path: resolve `HGResolutionSettings.UpdateMaxResolution(int,int)` by name.
 /// This survives the 1.5.3 -> 1.7.2 codegen change that breaks the old 20-word signature.
-/// EndfieldRuntimeClass itself waits out il2cpp init; this retries until it answers.
-static void ef_rt_metadata_attempt(int remaining) {
-    if (!ef_rt_started || ef_rt_patched) { return; }
+/// EndfieldRuntimeClass itself waits out il2cpp init; the shared driver retries until it
+/// answers.
+static EndfieldRetryResult ef_rt_metadata_step(void) {
+    if (ef_rt_patched) { return EndfieldRetryDone; }
     if (!ef_rt_height_valid()) {
         EndfieldRuntimeNote("3d target", false);
-        return;
+        return EndfieldRetryAbort;
     }
 
     void *klass = ef_rt_resolution_settings_class();
@@ -223,7 +219,7 @@ static void ef_rt_metadata_attempt(int remaining) {
             if (ef_rt_apply_patch(backSite, taauSite,
                                   *backSite, *taauSite, "metadata")) {
                 EndfieldRuntimeNote("3d target", true);
-                return;
+                return EndfieldRetryDone;
             }
         } else if (entry != NULL && !ef_rt_metadata_warned) {
             ef_rt_metadata_warned = true;
@@ -232,15 +228,7 @@ static void ef_rt_metadata_attempt(int remaining) {
         }
     }
 
-    if (remaining <= 0) {
-        EndfieldRuntimeLog(@"[ZEF] render target: metadata lookup gave up");
-        EndfieldRuntimeNote("3d target", false);
-        return;
-    }
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, ef_rt_retry_ns),
-                   dispatch_get_main_queue(), ^{
-        ef_rt_metadata_attempt(remaining - 1);
-    });
+    return EndfieldRetryAgain;
 }
 
 void EndfieldRenderTargetFixStart(void) {
@@ -254,5 +242,10 @@ void EndfieldRenderTargetFixStart(void) {
         EndfieldRuntimeNote("3d target", false);
         return;
     }
-    ef_rt_metadata_attempt(ef_rt_max_attempts);
+    EndfieldRuntimeRetryInstall(@"3d target", 60, ^EndfieldRetryResult {
+        return ef_rt_metadata_step();
+    }, ^{
+        EndfieldRuntimeLog(@"[ZEF] render target: metadata lookup gave up");
+        EndfieldRuntimeNote("3d target", false);
+    });
 }
