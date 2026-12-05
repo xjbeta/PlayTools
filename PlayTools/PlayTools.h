@@ -45,6 +45,10 @@ void EndfieldRenderTargetFixStart(void);
 /// Endfield: doubles the target frame rate at runtime (see Endfield/EndfieldFpsFix.h).
 void EndfieldFpsFixStart(void);
 
+/// Endfield: widens the streaming (HLOD) load radii by the endfieldStreamingScale multiplier
+/// (see Endfield/EndfieldStreamingFix.h).
+void EndfieldStreamingFixStart(void);
+
 /// Endfield: installs the gamepad haptics fix (see EndfieldHaptics/EndfieldHapticsMain.m).
 void EndfieldHapticsStart(void);
 

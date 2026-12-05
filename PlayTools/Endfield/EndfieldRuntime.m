@@ -104,6 +104,9 @@ typedef void *(*ef_class_get_method_from_name_fn)(void *klass, const char *name,
 typedef void *(*ef_class_get_field_from_name_fn)(void *klass, const char *name);
 typedef size_t (*ef_field_get_offset_fn)(void *field);
 typedef void *(*ef_class_get_static_field_data_fn)(void *klass);
+typedef size_t (*ef_image_get_class_count_fn)(const void *image);
+typedef void *(*ef_image_get_class_fn)(const void *image, size_t index);
+typedef const char *(*ef_class_get_name_fn)(void *klass);
 
 typedef struct {
     ef_domain_get_fn domain_get;
@@ -114,6 +117,9 @@ typedef struct {
     ef_class_get_field_from_name_fn class_get_field_from_name;
     ef_field_get_offset_fn field_get_offset;
     ef_class_get_static_field_data_fn class_get_static_field_data;
+    ef_image_get_class_count_fn image_get_class_count;
+    ef_image_get_class_fn image_get_class;
+    ef_class_get_name_fn class_get_name;
     bool ready;
 } ef_il2cpp_api;
 
@@ -139,6 +145,12 @@ static bool ef_rt_load_api(void) {
         (ef_field_get_offset_fn)ef_rt_symbol("il2cpp_field_get_offset");
     ef_api.class_get_static_field_data =
         (ef_class_get_static_field_data_fn)ef_rt_symbol("il2cpp_class_get_static_field_data");
+    ef_api.image_get_class_count =
+        (ef_image_get_class_count_fn)ef_rt_symbol("il2cpp_image_get_class_count");
+    ef_api.image_get_class =
+        (ef_image_get_class_fn)ef_rt_symbol("il2cpp_image_get_class");
+    ef_api.class_get_name =
+        (ef_class_get_name_fn)ef_rt_symbol("il2cpp_class_get_name");
     ef_api.ready = ef_api.domain_get && ef_api.domain_get_assemblies
         && ef_api.assembly_get_image && ef_api.class_from_name
         && ef_api.class_get_method_from_name && ef_api.class_get_field_from_name
@@ -219,11 +231,34 @@ void *EndfieldRuntimeClass(const char *nameSpace, const char *name) {
             size_t count = 0;
             const void **assemblies = ef_api.domain_get_assemblies(domain, &count);
             if (assemblies != NULL) {
-                for (size_t i = 0; i < count; i++) {
+                // A "" namespace is not accepted by every il2cpp build; global types go
+                // through the image scan below instead of a class_from_name call.
+                bool viaName = nameSpace != NULL && nameSpace[0] != '\0';
+                for (size_t i = 0; viaName && i < count; i++) {
                     const void *image = ef_api.assembly_get_image(assemblies[i]);
                     if (image == NULL) { continue; }
                     void *klass = ef_api.class_from_name(image, nameSpace, name);
                     if (klass != NULL) { result = klass; break; }
+                }
+
+                // Types in the global namespace do not answer a "" class_from_name lookup on
+                // every build, and passing NULL there faults inside il2cpp. Enumerate the image
+                // instead and match on the class name.
+                if (result == NULL && ef_api.image_get_class_count != NULL
+                    && ef_api.image_get_class != NULL && ef_api.class_get_name != NULL) {
+                    for (size_t i = 0; i < count && result == NULL; i++) {
+                        const void *image = ef_api.assembly_get_image(assemblies[i]);
+                        if (image == NULL) { continue; }
+                        size_t classes = ef_api.image_get_class_count(image);
+                        for (size_t c = 0; c < classes; c++) {
+                            void *klass = ef_api.image_get_class(image, c);
+                            const char *className = klass != NULL ? ef_api.class_get_name(klass) : NULL;
+                            if (className != NULL && strcmp(className, name) == 0) {
+                                result = klass;
+                                break;
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -255,6 +290,13 @@ void *EndfieldRuntimeStaticFieldAddress(void *klass, const char *name) {
     void *data = ef_api.class_get_static_field_data(klass);
     if (data == NULL) { return NULL; }
     return (char *)data + ef_api.field_get_offset(field);
+}
+
+int EndfieldRuntimeFieldOffset(void *klass, const char *name) {
+    if (klass == NULL || !ef_rt_load_api()) { return -1; }
+    void *field = ef_api.class_get_field_from_name(klass, name);
+    if (field == NULL) { return -1; }
+    return (int)ef_api.field_get_offset(field);
 }
 
 void *EndfieldRuntimeImageBase(void) {
