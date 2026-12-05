@@ -72,6 +72,8 @@ import GameController
         }
     }
 
+    // Upstream layout: keep the branch chain as-is.
+    // swiftlint:disable:next cyclomatic_complexity
     private func initializeFeatures() {
         if PlaySettings.shared.disableBuiltinMouse {
             simulateGCMouseDisconnect()
