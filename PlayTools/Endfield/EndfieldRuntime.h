@@ -93,6 +93,22 @@ bool EndfieldRuntimeWriteMemory(void *address, const void *bytes, size_t length)
 /// chain to it), or NULL when the write did not stick.
 void *EndfieldRuntimeHookMethod(void *method, void *replacement);
 
+/// Publish a `SettingParameter<T>` value through the game's own
+/// `OverrideWithString` + `MarkFeatureDirty` path. This sets the overridden flag and lets the
+/// normal setting pipeline publish the value; there is no fallback vtable hook or re-write.
+/// Returns false when the API is unavailable, rejects the value, or the overridden flag did not
+/// stick.
+bool EndfieldSettingOverrideFloat(void *object, float value);
+bool EndfieldSettingOverrideInt(void *object, int value);
+
+/// Read `get_overrided` through the runtime; false when the accessor is unavailable.
+bool EndfieldSettingIsOverridden(void *object);
+
+/// Read `SettingParameter<T>.paramValue` directly. Used by probes and by callers that
+/// already have the object.
+bool EndfieldSettingReadFloat(void *object, float *out);
+bool EndfieldSettingReadInt(void *object, int *out);
+
 #ifdef __cplusplus
 }
 #endif

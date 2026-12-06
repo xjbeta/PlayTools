@@ -188,6 +188,9 @@ typedef void *(*ef_class_get_static_field_data_fn)(void *klass);
 typedef size_t (*ef_image_get_class_count_fn)(const void *image);
 typedef void *(*ef_image_get_class_fn)(const void *image, size_t index);
 typedef const char *(*ef_class_get_name_fn)(void *klass);
+typedef void *(*ef_runtime_invoke_fn)(void *method, void *object, void **params, void **exception);
+typedef void *(*ef_string_new_fn)(const char *text);
+typedef void *(*ef_object_unbox_fn)(void *object);
 
 typedef struct {
     ef_domain_get_fn domain_get;
@@ -201,6 +204,9 @@ typedef struct {
     ef_image_get_class_count_fn image_get_class_count;
     ef_image_get_class_fn image_get_class;
     ef_class_get_name_fn class_get_name;
+    ef_runtime_invoke_fn runtime_invoke;
+    ef_string_new_fn string_new;
+    ef_object_unbox_fn object_unbox;
     bool ready;
 } ef_il2cpp_api;
 
@@ -232,6 +238,12 @@ static bool ef_rt_load_api(void) {
         (ef_image_get_class_fn)ef_rt_symbol("il2cpp_image_get_class");
     ef_api.class_get_name =
         (ef_class_get_name_fn)ef_rt_symbol("il2cpp_class_get_name");
+    ef_api.runtime_invoke =
+        (ef_runtime_invoke_fn)ef_rt_symbol("il2cpp_runtime_invoke");
+    ef_api.string_new =
+        (ef_string_new_fn)ef_rt_symbol("il2cpp_string_new");
+    ef_api.object_unbox =
+        (ef_object_unbox_fn)ef_rt_symbol("il2cpp_object_unbox");
     ef_api.ready = ef_api.domain_get && ef_api.domain_get_assemblies
         && ef_api.assembly_get_image && ef_api.class_from_name
         && ef_api.class_get_method_from_name && ef_api.class_get_field_from_name
@@ -519,4 +531,118 @@ void *EndfieldRuntimeHookMethod(void *method, void *replacement) {
         return NULL;
     }
     return previous;
+}
+
+// ---------------------------------------------------------------------------
+// Shared SettingParameter<T> override entry.
+//
+// Values are published only through the game's native
+// `OverrideWithString()` + `MarkFeatureDirty()` path. The override flag is what keeps the
+// value across tier changes, scene loads, and saved-table re-feeds; there is no vtable hook
+// and no periodic re-write.
+// ---------------------------------------------------------------------------
+
+static const char *const ef_setting_field_value = "<paramValue>k__BackingField";
+
+bool EndfieldSettingReadFloat(void *object, float *out) {
+    if (object == NULL || out == NULL) { return false; }
+    void *klass = *(void *volatile *)object;
+    int offset = EndfieldRuntimeFieldOffset(klass, ef_setting_field_value);
+    if (offset < 0) { return false; }
+    *out = *(float *)((char *)object + offset);
+    return true;
+}
+
+bool EndfieldSettingReadInt(void *object, int *out) {
+    if (object == NULL || out == NULL) { return false; }
+    void *klass = *(void *volatile *)object;
+    int offset = EndfieldRuntimeFieldOffset(klass, ef_setting_field_value);
+    if (offset < 0) { return false; }
+    *out = *(int *)((char *)object + offset);
+    return true;
+}
+
+static bool ef_setting_invoke_bool(void *object, const char *methodName, int argc,
+                                   void **params, bool *out) {
+    if (object == NULL || !ef_rt_load_api() || ef_api.runtime_invoke == NULL) {
+        return false;
+    }
+    void *klass = *(void *volatile *)object;
+    void *method = EndfieldRuntimeMethod(klass, methodName, argc);
+    if (method == NULL) { return false; }
+
+    void *exception = NULL;
+    void *result = ef_api.runtime_invoke(method, object, params, &exception);
+    if (exception != NULL) {
+        EndfieldRuntimeLog(@"[ZEF] settings: %s raised an exception", methodName);
+        return false;
+    }
+    bool value = false;
+    if (result == NULL || ef_api.object_unbox == NULL) { return false; }
+    value = *(bool *)ef_api.object_unbox(result);
+    if (out != NULL) { *out = value; }
+    return true;
+}
+
+/// Use the game's own `OverrideWithString` path. It sets the parameter's overridden flag and
+/// lets the normal refresh pipeline publish the value. The flag is verified before returning:
+/// a true result means the game accepted the value and marked the parameter overridden.
+static bool ef_setting_override(void *object, const char *text) {
+    if (object == NULL || text == NULL || !ef_rt_load_api()
+        || ef_api.runtime_invoke == NULL || ef_api.string_new == NULL) {
+        return false;
+    }
+    void *string = ef_api.string_new(text);
+    if (string == NULL) { return false; }
+
+    void *params[1] = { string };
+    bool accepted = false;
+    if (!ef_setting_invoke_bool(object, "OverrideWithString", 1, params, &accepted)) {
+        return false;
+    }
+    if (!accepted) {
+        EndfieldRuntimeLog(@"[ZEF] settings: OverrideWithString rejected %s", text);
+        return false;
+    }
+
+    void *klass = *(void *volatile *)object;
+    void *dirty = EndfieldRuntimeMethod(klass, "MarkFeatureDirty", 0);
+    if (dirty == NULL) {
+        EndfieldRuntimeLog(@"[ZEF] settings: MarkFeatureDirty unavailable after override");
+        return false;
+    }
+    void *exception = NULL;
+    ef_api.runtime_invoke(dirty, object, NULL, &exception);
+    if (exception != NULL) {
+        EndfieldRuntimeLog(@"[ZEF] settings: MarkFeatureDirty raised an exception");
+        return false;
+    }
+
+    bool overridden = false;
+    if (!ef_setting_invoke_bool(object, "get_overrided", 0, NULL, &overridden)
+        || !overridden) {
+        EndfieldRuntimeLog(@"[ZEF] settings: override flag not set after %s", text);
+        return false;
+    }
+    return true;
+}
+
+bool EndfieldSettingOverrideFloat(void *object, float value) {
+    char text[32];
+    snprintf(text, sizeof(text), "%.9g", value);
+    return ef_setting_override(object, text);
+}
+
+bool EndfieldSettingOverrideInt(void *object, int value) {
+    char text[32];
+    snprintf(text, sizeof(text), "%d", value);
+    return ef_setting_override(object, text);
+}
+
+bool EndfieldSettingIsOverridden(void *object) {
+    bool overridden = false;
+    if (!ef_setting_invoke_bool(object, "get_overrided", 0, NULL, &overridden)) {
+        return false;
+    }
+    return overridden;
 }
