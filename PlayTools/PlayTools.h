@@ -49,6 +49,11 @@ void EndfieldFpsFixStart(void);
 /// (see Endfield/EndfieldStreamingFix.h).
 void EndfieldStreamingFixStart(void);
 
+/// Endfield: raises the global texture-streaming memory budget from
+/// endfieldTextureStreamingBudget and pins MobileBudgetPercent to 0.5
+/// (see Endfield/EndfieldTextureStreamingFix.h).
+void EndfieldTextureStreamingFixStart(void);
+
 /// Endfield: installs the gamepad haptics fix (see EndfieldHaptics/EndfieldHapticsMain.m).
 void EndfieldHapticsStart(void);
 

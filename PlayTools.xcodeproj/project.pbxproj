@@ -25,6 +25,8 @@
 		01FDCDBC3073B6E100F76B2D /* EndfieldResolutionFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01FDCDBB3073B6E100F76B2D /* EndfieldResolutionFix.m */; };
 		01FDCDBD3073B70000F76B2D /* EndfieldStreamingFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDCDBF3073B70000F76B2D /* EndfieldStreamingFix.h */; };
 		01FDCDBE3073B70000F76B2D /* EndfieldStreamingFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01FDCDC03073B70000F76B2D /* EndfieldStreamingFix.m */; };
+		5F0F9891F2CC45358616198E /* EndfieldTextureStreamingFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 8881F4E1EE9843AF8AA5FA98 /* EndfieldTextureStreamingFix.h */; };
+		32067F2EC9B14743B5115EAD /* EndfieldTextureStreamingFix.m in Sources */ = {isa = PBXBuildFile; fileRef = A4B4324A93C54162848247BD /* EndfieldTextureStreamingFix.m */; };
 		01FDE0033073B6E100F76B2D /* EndfieldRenderTargetFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDE0013073B6E100F76B2D /* EndfieldRenderTargetFix.h */; };
 		01FDE0043073B6E100F76B2D /* EndfieldRenderTargetFix.m in Sources */ = {isa = PBXBuildFile; fileRef = 01FDE0023073B6E100F76B2D /* EndfieldRenderTargetFix.m */; };
 		01FDCDBF3073CD3B00F76B2D /* EndfieldHapticsFix.h in Headers */ = {isa = PBXBuildFile; fileRef = 01FDCDBE3073CD3B00F76B2D /* EndfieldHapticsFix.h */; };
@@ -161,6 +163,8 @@
 		01FDCDBB3073B6E100F76B2D /* EndfieldResolutionFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldResolutionFix.m; sourceTree = "<group>"; };
 		01FDCDBF3073B70000F76B2D /* EndfieldStreamingFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldStreamingFix.h; sourceTree = "<group>"; };
 		01FDCDC03073B70000F76B2D /* EndfieldStreamingFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldStreamingFix.m; sourceTree = "<group>"; };
+		8881F4E1EE9843AF8AA5FA98 /* EndfieldTextureStreamingFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldTextureStreamingFix.h; sourceTree = "<group>"; };
+		A4B4324A93C54162848247BD /* EndfieldTextureStreamingFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldTextureStreamingFix.m; sourceTree = "<group>"; };
 		01FDE0013073B6E100F76B2D /* EndfieldRenderTargetFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldRenderTargetFix.h; sourceTree = "<group>"; };
 		01FDE0023073B6E100F76B2D /* EndfieldRenderTargetFix.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = EndfieldRenderTargetFix.m; sourceTree = "<group>"; };
 		01FDCDBE3073CD3B00F76B2D /* EndfieldHapticsFix.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = EndfieldHapticsFix.h; sourceTree = "<group>"; };
@@ -305,6 +309,8 @@
 				01FDCDBB3073B6E100F76B2D /* EndfieldResolutionFix.m */,
 				01FDCDBF3073B70000F76B2D /* EndfieldStreamingFix.h */,
 				01FDCDC03073B70000F76B2D /* EndfieldStreamingFix.m */,
+				8881F4E1EE9843AF8AA5FA98 /* EndfieldTextureStreamingFix.h */,
+				A4B4324A93C54162848247BD /* EndfieldTextureStreamingFix.m */,
 				01FDE0013073B6E100F76B2D /* EndfieldRenderTargetFix.h */,
 				01FDE0023073B6E100F76B2D /* EndfieldRenderTargetFix.m */,
 				01437B0A3077C9360039DF28 /* EndfieldVolumeFix.h */,
@@ -703,6 +709,7 @@
 				01FDCDAE3072D33B00F76B2D /* EndfieldMouseDelta.h in Headers */,
 				01FDCDB63073B6D700F76B2D /* EndfieldFpsFix.h in Headers */,
 				01FDCDBD3073B70000F76B2D /* EndfieldStreamingFix.h in Headers */,
+				5F0F9891F2CC45358616198E /* EndfieldTextureStreamingFix.h in Headers */,
 				AA71986E287A81A000623C15 /* NSObject+Swizzle.h in Headers */,
 				AB7DA47729B8A78B0034ACB2 /* PlayShadow.h in Headers */,
 				01FDCDBF3073CD3B00F76B2D /* EndfieldHapticsFix.h in Headers */,
@@ -888,6 +895,7 @@
 				95D474FF2C0BDAB20072797F /* DraggableButtonElement.swift in Sources */,
 				01FDCDB83073B6D700F76B2D /* EndfieldFpsFix.m in Sources */,
 				01FDCDBE3073B70000F76B2D /* EndfieldStreamingFix.m in Sources */,
+				32067F2EC9B14743B5115EAD /* EndfieldTextureStreamingFix.m in Sources */,
 				9562D1622AB4FE73002C329D /* CameraControlMouseEventAdapter.swift in Sources */,
 				954389C42B38968C00B063BB /* Joystick.swift in Sources */,
 				9562D1642AB4FEB4002C329D /* TouchscreenMouseEventAdapter.swift in Sources */,

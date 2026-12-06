@@ -128,6 +128,9 @@ import GameController
         if PlaySettings.shared.endfieldStreamingScale > 1.0 {
             EndfieldStreamingFixStart()
         }
+        if PlaySettings.shared.endfieldTextureStreamingBudget > 0 {
+            EndfieldTextureStreamingFixStart()
+        }
         if PlaySettings.shared.endfieldHaptics {
             EndfieldHapticsStart()
         }

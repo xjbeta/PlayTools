@@ -182,6 +182,10 @@ let settings = PlaySettings.shared
     /// Endfield: multiplier on the streaming (HLOD) load radii (1.0 = the game's own value).
     @objc lazy var endfieldStreamingScale = extraSettingsData.endfieldStreamingScale
 
+    /// Endfield: target texture-streaming budget in MB (0 = off). The module pins
+    /// MobileBudgetPercent to 0.5, so this value is also the applied budget.
+    @objc lazy var endfieldTextureStreamingBudget = extraSettingsData.endfieldTextureStreamingBudget
+
     /// Endfield: gamepad haptics fix (controller matching + 4-motor output).
     @objc lazy var endfieldHaptics = extraSettingsData.endfieldHaptics
 
@@ -429,6 +433,8 @@ struct ExtraAppSettingsData: Codable {
     var endfieldFpsFix = false
     /// Endfield: multiplier on the streaming (HLOD) load radii (1.0 = the game's own value).
     var endfieldStreamingScale: Double = 1.0
+    /// Endfield: target texture-streaming budget in MB (0 = off); the module pins the percent.
+    var endfieldTextureStreamingBudget = 0
     /// Endfield: gamepad haptics fix (controller matching + 4-motor output).
     var endfieldHaptics = false
     /// Endfield: master-volume boost in percent (100 = off, 150 = x1.5).
