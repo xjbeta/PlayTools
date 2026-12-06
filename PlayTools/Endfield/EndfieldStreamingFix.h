@@ -3,9 +3,11 @@
 //  PlayTools
 //
 //  Widens the streaming ladder from the `endfieldStreamingScale` setting (1.0 = what the game
-//  picked for this device): writes the scaled radii into the live `SettingParameter<float>`
-//  objects and hooks `RefreshInternal` so the hub's later refreshes re-apply them. Resolved
-//  through il2cpp metadata at runtime. See EndfieldStreamingFix.m.
+//  picked for this device): publishes the scaled radii into the live `SettingParameter<float>`
+//  objects through the game's native `OverrideWithString` + `MarkFeatureDirty` path. Also applies
+//  the single-cascade shadow preset through the same path. There is no `RefreshInternal` vtable
+//  hook and no periodic re-write; resolution is through il2cpp metadata at runtime. See
+//  EndfieldStreamingFix.m and EndfieldRuntime.h.
 //
 
 #pragma once

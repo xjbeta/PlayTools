@@ -544,6 +544,35 @@ void *EndfieldRuntimeHookMethod(void *method, void *replacement) {
 
 static const char *const ef_setting_field_value = "<paramValue>k__BackingField";
 
+static const char *const ef_setting_pipeline_manager_class = "RenderPipelineManager";
+static const char *const ef_setting_pipeline_static = "s_currentPipeline";
+static const char *const ef_setting_pipeline_settings_field = "<settingParameters>k__BackingField";
+
+/// Resolve the live `HGSettingParameters` object. The render pipeline is a managed singleton;
+/// `settingParameters` is its backing field, so no method invocation is needed.
+void *EndfieldSettingParameters(void) {
+    void *managerClass = EndfieldRuntimeClass("UnityEngine.Rendering",
+                                              ef_setting_pipeline_manager_class);
+    if (managerClass == NULL) { return NULL; }
+    void *slot = EndfieldRuntimeStaticFieldAddress(managerClass, ef_setting_pipeline_static);
+    if (slot == NULL) { return NULL; }
+    void *pipeline = *(void *volatile *)slot;
+    if (pipeline == NULL) { return NULL; }
+
+    void *pipelineClass = *(void *volatile *)pipeline;
+    int settingsOffset =
+        EndfieldRuntimeFieldOffset(pipelineClass, ef_setting_pipeline_settings_field);
+    if (settingsOffset < 0) {
+        void *hgPipelineClass = EndfieldRuntimeClass("HG.Rendering.Runtime", "HGRenderPipeline");
+        if (hgPipelineClass != NULL) {
+            settingsOffset =
+                EndfieldRuntimeFieldOffset(hgPipelineClass, ef_setting_pipeline_settings_field);
+        }
+    }
+    if (settingsOffset < 0) { return NULL; }
+    return *(void **)((char *)pipeline + settingsOffset);
+}
+
 bool EndfieldSettingReadFloat(void *object, float *out) {
     if (object == NULL || out == NULL) { return false; }
     void *klass = *(void *volatile *)object;

@@ -101,6 +101,10 @@ void *EndfieldRuntimeHookMethod(void *method, void *replacement);
 bool EndfieldSettingOverrideFloat(void *object, float value);
 bool EndfieldSettingOverrideInt(void *object, int value);
 
+/// Resolve the live `HGSettingParameters` object from the render-pipeline singleton
+/// (`RenderPipelineManager.s_currentPipeline.<settingParameters>k__BackingField`).
+void *EndfieldSettingParameters(void);
+
 /// Read `get_overrided` through the runtime; false when the accessor is unavailable.
 bool EndfieldSettingIsOverridden(void *object);
 

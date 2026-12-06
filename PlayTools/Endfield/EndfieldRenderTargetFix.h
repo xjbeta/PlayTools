@@ -14,9 +14,11 @@
 extern "C" {
 #endif
 
-/// Forces HGResolutionSettings.UpdateMaxResolution to use the PlayCover render-target
-/// height (window height x customScaler), even after the game refreshes its settings.
-/// No-op when the method or its move pair cannot be resolved.
+/// Publishes the PlayCover render-target height through the game's native
+/// `SettingParameter<int>.OverrideWithString` path for
+/// `taauResolveResolutionHeight` / `backBufferResolutionHeight`.
+/// No instruction patch, no vtable hook, and no periodic re-write.
+/// No-op when the setting object or either field cannot be resolved.
 void EndfieldRenderTargetFixStart(void);
 
 #ifdef __cplusplus
